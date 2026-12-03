@@ -65,6 +65,16 @@
     window.cloudBridge = cloudBridge;
     window.DEFAULT_ROOM_PIN = DEFAULT_ROOM_PIN;
 
+    window.escapeHtml = window.escapeHtml || function (str) {
+      if (str === null || str === undefined) return '';
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
+    };
+
     function hasRoomPinSession() {
       try {
         return sessionStorage.getItem(ROOM_ACCESS_KEY) === '1';
@@ -641,6 +651,7 @@
             <div class="bg-purple-50/80 border border-purple-100 rounded-xl p-3 text-center">
               <div class="text-xs font-semibold text-purple-800 mb-1">Terapia Ocupacional</div>
               <div id="stat-mod-ocupacional" class="text-2xl font-extrabold text-purple-700">0</div>
+              <div id="stat-mod-ocupacional-sexo" class="text-[11px] font-bold text-purple-900 mt-0.5">M: 0 · F: 0</div>
             </div>
             <div class="bg-cyan-50/80 border border-cyan-100 rounded-xl p-3 text-center">
               <div class="text-xs font-semibold text-cyan-800 mb-1">MNT</div>
@@ -682,7 +693,7 @@
                 <span class="text-[10px] font-semibold text-purple-700">Área Independiente</span>
               </div>
               <div id="stat-area-ocupacional" class="text-lg font-extrabold text-purple-950">0 pacientes</div>
-              <div class="text-[11px] text-purple-800 mt-0.5">Atenciones registradas en el día</div>
+              <div id="stat-area-ocupacional-sexo" class="text-[11px] font-bold text-purple-900 mt-0.5">M: 0 · F: 0</div>
             </div>
 
             <div class="bg-rose-50/70 border border-rose-200/80 rounded-xl p-3">
@@ -2272,6 +2283,8 @@
       let deptoElectroTreatments = 0;
       let gimnasioPatients = 0;
       let ocupacionalPatients = 0;
+      let ocupacionalPatientsM = 0;
+      let ocupacionalPatientsF = 0;
       let mntPatients = 0;
       let podologiaPatients = 0;
       let foniatriaPatients = 0;
@@ -2309,24 +2322,26 @@
         if (patientElectroDepto > 0) {
           deptoElectroPatients += 1;
           deptoElectroTreatments += patientElectroDepto;
-        }
-        ageSexCounts[group.id].deptoElectroTreatments += patientElectroDepto;
-        ageSexCounts[group.id].gymPatientsM += isMasc ? 1 : 0;
-        ageSexCounts[group.id].gymPatientsF += isFem ? 1 : 0;
-        ageSexCounts[group.id].gymTreatmentsM = ageSexCounts[group.id].gymPatientsM * 6;
-        ageSexCounts[group.id].gymTreatmentsF = ageSexCounts[group.id].gymPatientsF * 6;
-        ageSexCounts[group.id].gymTreatments = ageSexCounts[group.id].gymTreatmentsM + ageSexCounts[group.id].gymTreatmentsF;
-
-        if (isMasc) {
-          if (patientElectroDepto > 0) {
+          ageSexCounts[group.id].deptoElectroTreatments += patientElectroDepto;
+          if (isMasc) {
             ageSexCounts[group.id].deptoElectroPatientsM += 1;
-          }
-          ageSexCounts[group.id].deptoElectroM += patientElectroDepto;
-        } else if (isFem) {
-          if (patientElectroDepto > 0) {
+            ageSexCounts[group.id].deptoElectroM += patientElectroDepto;
+          } else if (isFem) {
             ageSexCounts[group.id].deptoElectroPatientsF += 1;
+            ageSexCounts[group.id].deptoElectroF += patientElectroDepto;
           }
-          ageSexCounts[group.id].deptoElectroF += patientElectroDepto;
+        }
+
+        if (hasGym) {
+          gimnasioPatients += 1;
+          if (isMasc) {
+            ageSexCounts[group.id].gymPatientsM += 1;
+            ageSexCounts[group.id].gymTreatmentsM += 6;
+          } else if (isFem) {
+            ageSexCounts[group.id].gymPatientsF += 1;
+            ageSexCounts[group.id].gymTreatmentsF += 6;
+          }
+          ageSexCounts[group.id].gymTreatments += 6;
         }
 
         if (qElectro > 0 || qMagneto > 0 || qTermo > 0 || hasGym) {
@@ -2334,6 +2349,8 @@
         }
         if (mods.includes('Terapia Ocupacional')) {
           ocupacionalPatients += 1;
+          if (isMasc) ocupacionalPatientsM += 1;
+          else if (isFem) ocupacionalPatientsF += 1;
           totalNonGymTreatments += 1;
         }
         if (mods.includes('MNT')) {
@@ -2354,7 +2371,6 @@
         }
 
         totalNonGymTreatments += qElectro + qMagneto + qTermo;
-        gimnasioPatients += 1;
       });
 
       const dayPhysMap = physiatristMap[isoStr];
@@ -2385,6 +2401,8 @@
         gimnasioPatients,
         gimnasioTreatments,
         ocupacionalPatients,
+        ocupacionalPatientsM,
+        ocupacionalPatientsF,
         mntPatients,
         podologiaPatients,
         foniatriaPatients,
@@ -2410,7 +2428,6 @@
       if (totalSesEl) totalSesEl.textContent = formatDecimal(stats.totalTreatments + stats.gimnasioTreatments);
 
       const electroEl = document.getElementById('stat-mod-electro');
-      const deptoElectroEl = document.getElementById('stat-depto-electro-resumen');
       const magnetoEl = document.getElementById('stat-mod-magneto');
       const termoEl = document.getElementById('stat-mod-termo');
       const gymEl = document.getElementById('stat-mod-gimnasio');
@@ -2420,13 +2437,12 @@
       const fisiatraEl = document.getElementById('stat-mod-fisiatra');
 
       if (electroEl) electroEl.textContent = stats.electroPatients;
-      if (deptoElectroEl) {
-        deptoElectroEl.textContent = `Depto: ${stats.deptoElectroPatients} pac. · ${stats.deptoElectroTreatments} tr.`;
-      }
       if (magnetoEl) magnetoEl.textContent = stats.magnetoPatients;
       if (termoEl) termoEl.textContent = stats.termoPatients;
       if (gymEl) gymEl.textContent = `${stats.gimnasioPatients} (${formatDecimal(stats.gimnasioTreatments)} tr.)`;
       if (ocupEl) ocupEl.textContent = stats.ocupacionalPatients;
+      const ocupCardSexoEl = document.getElementById('stat-mod-ocupacional-sexo');
+      if (ocupCardSexoEl) ocupCardSexoEl.textContent = `M: ${stats.ocupacionalPatientsM} · F: ${stats.ocupacionalPatientsF}`;
       if (mntEl) mntEl.textContent = stats.mntPatients;
       if (podoFoniaEl) podoFoniaEl.textContent = `${stats.podologiaPatients} / ${stats.foniatriaPatients} / ${stats.ozonoterapiaPatients}`;
       if (fisiatraEl) {
@@ -2438,6 +2454,7 @@
       const deptoElectroPacEl = document.getElementById('stat-depto-electro-pacientes');
       const deptoElectroTrEl = document.getElementById('stat-depto-electro-tratamientos');
       const ocupMainEl = document.getElementById('stat-area-ocupacional');
+      const ocupSexoEl = document.getElementById('stat-area-ocupacional-sexo');
       const espMainEl = document.getElementById('stat-area-especialidades');
       const espDetEl = document.getElementById('stat-area-especialidades-detalle');
 
@@ -2451,10 +2468,13 @@
         deptoElectroPacEl.textContent = `${stats.deptoElectroPatients} ${stats.deptoElectroPatients === 1 ? 'paciente' : 'pacientes'}`;
       }
       if (deptoElectroTrEl) {
-        deptoElectroTrEl.textContent = `${stats.deptoElectroTreatments} ${stats.deptoElectroTreatments === 1 ? 'tratamiento' : 'tratamientos'} (${stats.electroPatients} corr. + ${stats.magnetoPatients} mag.)`;
+        deptoElectroTrEl.textContent = `${stats.deptoElectroTreatments} tratamientos (${stats.electroPatients} corr. + ${stats.magnetoPatients} mag.)`;
       }
       if (ocupMainEl) {
         ocupMainEl.textContent = `${stats.ocupacionalPatients} ${stats.ocupacionalPatients === 1 ? 'paciente' : 'pacientes'}`;
+      }
+      if (ocupSexoEl) {
+        ocupSexoEl.textContent = `Masculino (M): ${stats.ocupacionalPatientsM} · Femenino (F): ${stats.ocupacionalPatientsF}`;
       }
       if (espMainEl) {
         espMainEl.textContent = `${stats.especialidadesTotal} ${stats.especialidadesTotal === 1 ? 'atención' : 'atenciones'}`;
@@ -2481,8 +2501,8 @@
             deptoElectroTreatments: 0
           };
           const totalGroup = sexData.M + sexData.F;
-          const totalGymPatients = sexData.gymPatientsM + sexData.gymPatientsF;
-          const totalElectroPatients = sexData.deptoElectroPatientsM + sexData.deptoElectroPatientsF;
+          const totalGymPatients = (sexData.gymPatientsM || 0) + (sexData.gymPatientsF || 0);
+          const totalDeptoElectroPatients = (sexData.deptoElectroPatientsM || 0) + (sexData.deptoElectroPatientsF || 0);
           return `
             <div class="bg-slate-50 p-3 rounded-xl border border-slate-200 flex flex-col justify-between gap-2">
               <div class="flex items-center justify-between">
@@ -2500,28 +2520,24 @@
                 </div>
               </div>
               <div class="space-y-1.5 text-[10px] pt-1.5 border-t border-slate-200/80">
-                <div class="bg-teal-50/90 border border-teal-200/80 text-teal-950 px-2 py-1.5 rounded-lg space-y-1" title="Departamento Gimnasio: pacientes y tratamientos (×6) por sexo">
-                  <div class="flex items-center justify-between font-extrabold text-teal-900 border-b border-teal-200/60 pb-0.5">
-                    <span>GYM</span>
-                    <span>${totalGymPatients} pac · ${formatDecimal(sexData.gymTreatments)} tr</span>
+                <div class="bg-teal-50/90 border border-teal-100 text-teal-950 px-2 py-1.5 rounded-lg" title="Depto. Gimnasio: pacientes y tratamientos (×6) por sexo">
+                  <div class="flex items-center justify-between font-bold mb-0.5">
+                    <span>Depto. Gimnasio:</span>
+                    <span class="font-extrabold text-teal-800">${totalGymPatients} pac. · ${formatDecimal(sexData.gymTreatments)} tr.</span>
                   </div>
-                  <div class="flex items-center justify-between text-[10px] font-semibold text-teal-950">
-                    <span>M: <strong>${sexData.gymPatientsM}</strong> pac / <strong>${formatDecimal(sexData.gymTreatmentsM)}</strong> tr</span>
-                  </div>
-                  <div class="flex items-center justify-between text-[10px] font-semibold text-teal-950">
-                    <span>F: <strong>${sexData.gymPatientsF}</strong> pac / <strong>${formatDecimal(sexData.gymTreatmentsF)}</strong> tr</span>
+                  <div class="flex items-center justify-between text-[10px] font-semibold text-teal-900">
+                    <span>M: <strong>${sexData.gymPatientsM || 0}p/${formatDecimal(sexData.gymTreatmentsM)}t</strong></span>
+                    <span>F: <strong>${sexData.gymPatientsF || 0}p/${formatDecimal(sexData.gymTreatmentsF)}t</strong></span>
                   </div>
                 </div>
-                <div class="bg-blue-50/90 border border-blue-200/80 text-blue-950 px-2 py-1.5 rounded-lg space-y-1" title="Departamento Electroterapia (Electro + Magneto): pacientes y tratamientos por sexo">
-                  <div class="flex items-center justify-between font-extrabold text-blue-900 border-b border-blue-200/60 pb-0.5">
-                    <span>ELECTRO</span>
-                    <span>${totalElectroPatients} pac · ${sexData.deptoElectroTreatments} tr</span>
+                <div class="bg-blue-50/90 border border-blue-100 text-blue-950 px-2 py-1.5 rounded-lg" title="Depto. Electroterapia: pacientes y tratamientos (Electro + Magneto) por sexo">
+                  <div class="flex items-center justify-between font-bold mb-0.5">
+                    <span>Depto. Electro:</span>
+                    <span class="font-extrabold text-blue-800">${totalDeptoElectroPatients} pac. · ${sexData.deptoElectroTreatments} tr.</span>
                   </div>
-                  <div class="flex items-center justify-between text-[10px] font-semibold text-blue-950">
-                    <span>M: <strong>${sexData.deptoElectroPatientsM}</strong> pac / <strong>${sexData.deptoElectroM}</strong> tr</span>
-                  </div>
-                  <div class="flex items-center justify-between text-[10px] font-semibold text-blue-950">
-                    <span>F: <strong>${sexData.deptoElectroPatientsF}</strong> pac / <strong>${sexData.deptoElectroF}</strong> tr</span>
+                  <div class="flex items-center justify-between text-[10px] font-semibold text-blue-900">
+                    <span>M: <strong>${sexData.deptoElectroPatientsM || 0}p/${sexData.deptoElectroM}t</strong></span>
+                    <span>F: <strong>${sexData.deptoElectroPatientsF || 0}p/${sexData.deptoElectroF}t</strong></span>
                   </div>
                 </div>
               </div>
@@ -2536,10 +2552,10 @@
       if (mascEl) mascEl.textContent = stats.mascCount;
 
       renderWeeklyScheduleOverview();
-      renderPhysiotherapistsBreakdown();
       updateArrivalOrderBadge();
       renderAsistenciaList();
       renderArrivalQueueTable();
+      renderPhysiotherapistsBreakdown();
     }
     window.recalculateAndRenderAll = recalculateAndRenderAll;
 
@@ -2650,17 +2666,17 @@
       return isNaN(num) ? Number.MAX_SAFE_INTEGER : num;
     }
 
-    function getPatientsSortedByCardNumber() {
+    function getPatientsSortedAlphabeticallyByLastName() {
       return [...patients].sort((a, b) => {
-        const apellidoA = String(a?.apellido || '').trim();
-        const apellidoB = String(b?.apellido || '').trim();
-        const byApellido = apellidoA.localeCompare(apellidoB, 'es', { sensitivity: 'base' });
-        if (byApellido !== 0) return byApellido;
+        const lastA = String(a?.apellido || '').trim();
+        const lastB = String(b?.apellido || '').trim();
+        const cmpLast = lastA.localeCompare(lastB, 'es', { sensitivity: 'base' });
+        if (cmpLast !== 0) return cmpLast;
 
-        const nombreA = String(a?.nombre || '').trim();
-        const nombreB = String(b?.nombre || '').trim();
-        const byNombre = nombreA.localeCompare(nombreB, 'es', { sensitivity: 'base' });
-        if (byNombre !== 0) return byNombre;
+        const firstA = String(a?.nombre || '').trim();
+        const firstB = String(b?.nombre || '').trim();
+        const cmpFirst = firstA.localeCompare(firstB, 'es', { sensitivity: 'base' });
+        if (cmpFirst !== 0) return cmpFirst;
 
         const numA = parseCardOrderNumber(a);
         const numB = parseCardOrderNumber(b);
@@ -2683,15 +2699,15 @@
 
       thead.innerHTML = `
         <th class="py-3 px-3 text-center min-w-[95px] sticky left-0 z-20 bg-slate-900 border-r border-slate-700">N° Asist.<br><span class="text-[9px] font-normal text-slate-300">(Tarjeta)</span></th>
-        <th class="py-3 px-3 min-w-[230px] sticky left-[95px] z-20 bg-slate-900 border-r border-slate-700">Paciente (A–Z Apellido) / Alta</th>
+        <th class="py-3 px-3 min-w-[230px] sticky left-[95px] z-20 bg-slate-900 border-r border-slate-700">Paciente (A–Z por Apellido) / Alta</th>
         <th class="py-3 px-2.5 text-center min-w-[78px] bg-indigo-950 border-r border-slate-700">Total</th>
         ${sessionHeaders}
       `;
 
       const query = searchEl ? searchEl.value.trim().toLowerCase() : '';
-      const sortedPatients = getPatientsSortedByCardNumber().filter(p => {
+      const sortedPatients = getPatientsSortedAlphabeticallyByLastName().filter(p => {
         if (!query) return true;
-        const fullName = `${p.nombre || ''} ${p.apellido || ''}`.toLowerCase();
+        const fullName = `${p.apellido || ''} ${p.nombre || ''} ${p.nombre || ''} ${p.apellido || ''}`.toLowerCase();
         const cedula = String(p.cedula || '').toLowerCase();
         const numTarjeta = String(p.numeroTarjeta || '').toLowerCase();
         return fullName.includes(query) || cedula.includes(query) || numTarjeta.includes(query);
@@ -2781,7 +2797,7 @@
               isDischarged ? 'bg-rose-100/95 border-rose-300' : 'bg-white border-slate-200'
             }">
               <div class="flex flex-wrap items-center gap-1.5">
-                <span class="font-bold truncate max-w-[165px] ${isDischarged ? 'text-rose-950 line-through decoration-rose-600' : 'text-slate-900'}" title="${escapeHtml(p.apellido)} ${escapeHtml(p.nombre)}">
+                <span class="font-bold truncate max-w-[175px] ${isDischarged ? 'text-rose-950 line-through decoration-rose-600' : 'text-slate-900'}" title="${escapeHtml(p.apellido)}, ${escapeHtml(p.nombre)}">
                   ${escapeHtml(p.apellido)}, ${escapeHtml(p.nombre)}
                 </span>
                 ${isDischarged ? `
@@ -2809,7 +2825,7 @@
 
     function exportSessionBookCSV() {
       const totalSlots = 45;
-      const sortedPatients = getPatientsSortedByCardNumber();
+      const sortedPatients = getPatientsSortedAlphabeticallyByLastName();
       if (sortedPatients.length === 0) {
         showToast('No hay pacientes para exportar en el libro de sesiones.', 'info');
         return;
@@ -3173,9 +3189,9 @@
         const cedula = String(p.cedula || '').toLowerCase();
         const numTarjeta = String(p.numeroTarjeta || '').toLowerCase();
         const diag = String(p.diagnostico || '').toLowerCase();
-        const details = String(p.detallesTratamiento || '').toLowerCase();
-        const rehab = formatPatientRehabilitadorLabel(p).toLowerCase();
-        return fullName.includes(query) || cedula.includes(query) || numTarjeta.includes(query) || diag.includes(query) || details.includes(query) || rehab.includes(query);
+        const rehabText = formatPatientRehabilitadorLabel(p).toLowerCase();
+        const detailsText = String(p.detallesTratamiento || '').toLowerCase();
+        return fullName.includes(query) || cedula.includes(query) || numTarjeta.includes(query) || diag.includes(query) || rehabText.includes(query) || detailsText.includes(query);
       });
 
       if (countBadge) {
@@ -3202,8 +3218,8 @@
         const isPhysDay = isPhysiatristDay(selectedDateStr);
         const mods = formatPatientModalidadesLabel(p);
         const daysLabel = formatPatientDaysLabel(p);
-        const detailsLabel = String(p.detallesTratamiento || '').trim();
         const rehabLabel = formatPatientRehabilitadorLabel(p);
+        const detailsLabel = String(p.detallesTratamiento || '').trim();
         const dischargeInfo = getDischargeInfo(p.id);
 
         return `
@@ -3228,11 +3244,7 @@
                 <span><strong>Asistencias acumuladas:</strong> ${cumSessions} / ${metaSessions}</span>
                 ${p.diagnostico ? `<span><strong>Dx:</strong> ${escapeHtml(p.diagnostico)}</span>` : ''}
               </div>
-              ${detailsLabel ? `
-                <div class="text-xs text-amber-950 bg-amber-50/90 border border-amber-200/80 px-2.5 py-1 rounded-lg inline-block">
-                  <strong>Detalles del tratamiento:</strong> ${escapeHtml(detailsLabel)}
-                </div>
-              ` : ''}
+              ${detailsLabel ? `<div class="text-xs text-amber-950 bg-amber-50/90 border border-amber-200/80 px-2.5 py-1 rounded-lg inline-block"><strong>Detalles / Dosificación:</strong> ${escapeHtml(detailsLabel)}</div>` : ''}
             </div>
 
             <div class="flex flex-wrap items-center gap-2 self-end lg:self-center">
@@ -3285,9 +3297,9 @@
         const cedula = String(p.cedula || '').toLowerCase();
         const numTarjeta = String(p.numeroTarjeta || '').toLowerCase();
         const diag = String(p.diagnostico || '').toLowerCase();
-        const details = String(p.detallesTratamiento || '').toLowerCase();
-        const rehab = formatPatientRehabilitadorLabel(p).toLowerCase();
-        return fullName.includes(query) || cedula.includes(query) || numTarjeta.includes(query) || diag.includes(query) || details.includes(query) || rehab.includes(query);
+        const rehabText = formatPatientRehabilitadorLabel(p).toLowerCase();
+        const detailsText = String(p.detallesTratamiento || '').toLowerCase();
+        return fullName.includes(query) || cedula.includes(query) || numTarjeta.includes(query) || diag.includes(query) || rehabText.includes(query) || detailsText.includes(query);
       });
 
       if (filtered.length === 0) {
@@ -3310,52 +3322,62 @@
         const dischargeInfo = getDischargeInfo(p.id);
 
         return `
-          <article class="bg-white rounded-2xl border ${dischargeInfo ? 'border-rose-300' : (needsReconsulta ? 'border-amber-300' : 'border-slate-200')} shadow-sm hover:shadow-md transition flex flex-col justify-between overflow-hidden">
-            <div class="p-5 space-y-3.5">
-              <div class="flex items-start justify-between gap-2 pb-2.5 border-b border-slate-100">
+          <article class="bg-white rounded-2xl border ${dischargeInfo ? 'border-rose-400 ring-2 ring-rose-200/70' : (needsReconsulta ? 'border-amber-400 ring-2 ring-amber-200/60' : 'border-slate-200')} shadow-sm hover:shadow-md transition flex flex-col justify-between overflow-hidden">
+            <div class="p-5 pb-4 space-y-3">
+              <div class="flex items-start justify-between gap-3">
                 <div class="min-w-0">
                   <div class="flex flex-wrap items-center gap-1.5 mb-1">
-                    ${p.numeroTarjeta ? `<span class="text-[11px] font-extrabold px-2 py-0.5 rounded-md bg-slate-800 text-white">N° ${escapeHtml(p.numeroTarjeta)}</span>` : ''}
+                    ${p.numeroTarjeta ? `<span class="text-[11px] font-extrabold px-2 py-0.5 rounded-md bg-slate-800 text-white tracking-wide">Tarjeta N° ${escapeHtml(p.numeroTarjeta)}</span>` : ''}
                     <span class="text-[11px] font-bold px-2 py-0.5 rounded-md ${p.sexo === 'F' ? 'bg-pink-100 text-pink-800' : 'bg-sky-100 text-sky-800'}">
-                      ${p.sexo === 'F' ? 'Fem (F)' : 'Masc (M)'}
+                      ${p.sexo === 'F' ? 'Femenino' : 'Masculino'}
                     </span>
                     ${dischargeInfo ? `<span class="text-[11px] font-extrabold px-2 py-0.5 rounded-md bg-rose-600 text-white">${escapeHtml(dischargeInfo.shortLabel)}</span>` : ''}
                   </div>
                   <h3 class="font-bold text-slate-900 text-base leading-snug truncate" title="${escapeHtml(p.nombre)} ${escapeHtml(p.apellido)}">
                     ${escapeHtml(p.nombre)} ${escapeHtml(p.apellido)}
                   </h3>
-                  <p class="text-xs text-slate-500 font-medium">C.I.: ${escapeHtml(p.cedula)}</p>
+                  <p class="text-xs text-slate-500 font-medium mt-0.5">C.I.: ${escapeHtml(p.cedula)}</p>
                 </div>
-                <span class="shrink-0 text-xs font-extrabold px-2.5 py-1 rounded-xl ${needsReconsulta ? 'bg-amber-100 text-amber-900 border border-amber-200' : 'bg-clinical-50 text-clinical-800 border border-clinical-200'}">
-                  ${cumSessions} / ${metaSessions} ses.
-                </span>
               </div>
 
               ${dischargeInfo ? `
-                <div class="bg-rose-50 border border-rose-200 text-rose-900 px-3 py-2 rounded-xl text-xs font-semibold">
-                  Dado de alta: ${escapeHtml(dischargeInfo.label)}
+                <div class="bg-rose-50 border border-rose-300 text-rose-900 px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-2">
+                  <i class="fa-solid fa-circle-xmark text-rose-600 shrink-0"></i>
+                  <span>Dado de Alta: ${escapeHtml(dischargeInfo.label)}</span>
                 </div>
               ` : ''}
 
               ${needsReconsulta ? `
-                <div class="bg-amber-50 border border-amber-200 text-amber-900 px-3 py-2 rounded-xl text-xs font-semibold">
-                  Listo para reconsulta (${cumSessions}/${metaSessions} sesiones)
+                <div class="bg-amber-50 border border-amber-300 text-amber-900 px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-2">
+                  <i class="fa-solid fa-bell text-amber-600 shrink-0"></i>
+                  <span>Completó ${cumSessions}/${metaSessions} sesiones — Listo para Reconsulta</span>
                 </div>
               ` : ''}
 
-              <div class="grid grid-cols-2 gap-2">
-                <div class="bg-slate-50 border border-slate-200/80 rounded-xl px-3 py-2">
-                  <span class="block text-[10px] font-bold uppercase text-slate-400">Edad y Rango</span>
-                  <span class="text-xs font-bold text-slate-800">${escapeHtml(String(p.edad))} años · ${escapeHtml(ageGroup.label)}</span>
+              <div class="grid grid-cols-3 gap-2 pt-1">
+                <div class="bg-slate-50 border border-slate-200/80 rounded-xl px-2.5 py-2 text-center">
+                  <span class="block text-[10px] font-bold uppercase text-slate-400">Edad</span>
+                  <span class="text-xs font-extrabold text-slate-800">${escapeHtml(String(p.edad))} años</span>
                 </div>
-                <div class="bg-slate-50 border border-slate-200/80 rounded-xl px-3 py-2">
-                  <span class="block text-[10px] font-bold uppercase text-slate-400">Días Asignados</span>
-                  <span class="text-xs font-bold text-slate-800 block truncate" title="${escapeHtml(formatPatientDaysLabel(p))}">${escapeHtml(formatPatientDaysLabel(p))}</span>
+                <div class="bg-clinical-50/70 border border-clinical-200/70 rounded-xl px-2.5 py-2 text-center">
+                  <span class="block text-[10px] font-bold uppercase text-clinical-600">Rango</span>
+                  <span class="text-[11px] font-extrabold text-clinical-900">${escapeHtml(ageGroup.label)}</span>
+                </div>
+                <div class="${needsReconsulta ? 'bg-amber-100/80 border-amber-300 text-amber-900' : 'bg-emerald-50/80 border-emerald-200/80 text-emerald-900'} border rounded-xl px-2.5 py-2 text-center">
+                  <span class="block text-[10px] font-bold uppercase opacity-75">Sesiones</span>
+                  <span class="text-xs font-extrabold">${cumSessions} / ${metaSessions}</span>
                 </div>
               </div>
 
               <div>
-                <span class="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">Modalidades</span>
+                <span class="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">Días Asignados (Lun–Vie)</span>
+                <div class="text-xs font-bold text-indigo-900 bg-indigo-50/80 border border-indigo-200/80 px-3 py-1.5 rounded-xl">
+                  ${escapeHtml(formatPatientDaysLabel(p))}
+                </div>
+              </div>
+
+              <div>
+                <span class="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">Tratamientos Indicados</span>
                 <div class="flex flex-wrap gap-1.5">
                   ${mods.map(m => {
                     const qty = (m === 'Electroterapia' || m === 'Magnetoterapia' || m === 'Termoterapia')
@@ -3367,21 +3389,32 @@
                 </div>
               </div>
 
-              ${rehabLabel || detailsLabel || p.diagnostico ? `
-                <div class="bg-slate-50/90 border border-slate-200/80 rounded-xl p-3 space-y-1.5 text-xs text-slate-700">
-                  ${rehabLabel ? `<div><span class="font-bold text-slate-800">Rehabilitador:</span> ${escapeHtml(rehabLabel)}</div>` : ''}
-                  ${detailsLabel ? `<div><span class="font-bold text-slate-800">Detalles / Dosificación:</span> ${escapeHtml(detailsLabel)}</div>` : ''}
-                  ${p.diagnostico ? `<div><span class="font-bold text-slate-800">Dx:</span> ${escapeHtml(p.diagnostico)}</div>` : ''}
+              ${rehabLabel ? `
+                <div class="text-xs font-semibold text-teal-900 bg-teal-50/90 px-3 py-2 rounded-xl border border-teal-200/80 flex items-center gap-2">
+                  <i class="fa-solid fa-user-doctor text-teal-700 shrink-0"></i>
+                  <span><strong>Rehabilitador:</strong> ${escapeHtml(rehabLabel)}</span>
+                </div>
+              ` : ''}
+
+              ${detailsLabel ? `
+                <div class="text-xs text-amber-950 bg-amber-50/90 px-3 py-2 rounded-xl border border-amber-200/80">
+                  <span class="font-bold">Detalles / Dosificación:</span> ${escapeHtml(detailsLabel)}
+                </div>
+              ` : ''}
+
+              ${p.diagnostico ? `
+                <div class="text-xs text-slate-600 bg-slate-50 px-3 py-2 rounded-xl border border-slate-200/70">
+                  <span class="font-bold text-slate-700">Dx:</span> ${escapeHtml(p.diagnostico)}
                 </div>
               ` : ''}
             </div>
 
-            <div class="px-5 py-3 bg-slate-50 border-t border-slate-200/80 flex items-center justify-between gap-2">
-              <button onclick="openPatientModal('${escapeHtml(p.id)}')" class="flex-1 py-2 px-3 rounded-xl bg-white border border-slate-300 hover:bg-clinical-50 hover:border-clinical-300 text-slate-700 hover:text-clinical-800 text-xs font-bold flex items-center justify-center gap-1.5 transition">
+            <div class="px-5 py-3 bg-slate-50/90 border-t border-slate-200/80 grid grid-cols-2 gap-2.5">
+              <button onclick="openPatientModal('${escapeHtml(p.id)}')" class="w-full py-2 px-3 rounded-xl bg-white border border-slate-300 hover:bg-clinical-50 hover:border-clinical-300 text-slate-700 hover:text-clinical-800 text-xs font-bold flex items-center justify-center gap-1.5 transition shadow-2xs">
                 <i class="fa-solid fa-pen-to-square text-clinical-600"></i>
-                <span>Editar</span>
+                <span>Editar Tarjeta</span>
               </button>
-              <button onclick="deletePatient('${escapeHtml(p.id)}')" class="py-2 px-3 rounded-xl bg-white border border-rose-200 hover:bg-rose-50 hover:border-rose-300 text-rose-600 text-xs font-bold flex items-center justify-center gap-1.5 transition">
+              <button onclick="deletePatient('${escapeHtml(p.id)}')" class="w-full py-2 px-3 rounded-xl bg-white border border-rose-200 hover:bg-rose-50 hover:border-rose-300 text-rose-600 text-xs font-bold flex items-center justify-center gap-1.5 transition shadow-2xs">
                 <i class="fa-solid fa-trash-can"></i>
                 <span>Eliminar</span>
               </button>
@@ -3523,8 +3556,8 @@
         document.getElementById('paciente-diagnostico').value = patient.diagnostico || '';
         document.getElementById('paciente-detalles-tratamiento').value = patient.detallesTratamiento || '';
         document.getElementById('paciente-rehabilitador-tipo').value = patient.rehabilitadorTipo || '';
-        toggleRehabilitadorNameInput();
         document.getElementById('paciente-rehabilitador-nombre').value = patient.rehabilitadorNombre || '';
+        toggleRehabilitadorNameInput();
 
         const assignedDays = Array.isArray(patient.diasSemana) ? patient.diasSemana : [];
         dayCheckboxes.forEach(dcb => {
@@ -3580,6 +3613,7 @@
         let rehabilitadorNombre = (rehabilitadorTipo === 'Licenciado' || rehabilitadorTipo === 'Pasante')
           ? normalizeStaffName(document.getElementById('paciente-rehabilitador-nombre').value)
           : '';
+
         if (rehabilitadorTipo === 'Licenciado' && rehabilitadorNombre) {
           rehabilitadorNombre = addLicensedStaffMember(rehabilitadorNombre);
         }
@@ -3693,7 +3727,7 @@
       if (msgEl) msgEl.textContent = message;
       pendingConfirmAction = onConfirm;
       pendingConfirmRequiresPin = Boolean(options.requirePin);
-      pendingConfirmRequiresSeal = options.requireSeal !== undefined ? Boolean(options.requireSeal) : Boolean(options.requirePin);
+      pendingConfirmRequiresSeal = Boolean(options.requireSeal);
 
       if (pinBox && pinInput && sealInput && pinError) {
         pinError.classList.add('hidden');
@@ -3702,11 +3736,11 @@
         sealInput.value = '';
         if (pendingConfirmRequiresPin) {
           pinBox.classList.remove('hidden');
-          if (sealWrapper) {
-            sealWrapper.classList.toggle('hidden', !pendingConfirmRequiresSeal);
-          }
         } else {
           pinBox.classList.add('hidden');
+        }
+        if (sealWrapper) {
+          sealWrapper.classList.toggle('hidden', !pendingConfirmRequiresSeal);
         }
       }
 
@@ -3717,17 +3751,17 @@
           const expectedPin = typeof window.DEFAULT_ROOM_PIN === 'string'
             ? window.DEFAULT_ROOM_PIN
             : 'SRISimonBolivar26112026';
-          const pinValid = enteredPin === expectedPin;
-          const sealValid = !pendingConfirmRequiresSeal || enteredSeal === LIC_GABRIEL_SEAL_CODE;
+          const pinOk = enteredPin === expectedPin;
+          const sealOk = !pendingConfirmRequiresSeal || enteredSeal === LIC_GABRIEL_SEAL_CODE;
 
-          if (!pinValid || !sealValid) {
+          if (!pinOk || !sealOk) {
             if (pinError) {
               pinError.textContent = pendingConfirmRequiresSeal
                 ? 'Contraseña o código de sello incorrecto. Acción cancelada.'
-                : 'Contraseña de la sala incorrecta. No se eliminó el licenciado.';
+                : 'Contraseña de la sala incorrecta. Acción cancelada.';
               pinError.classList.remove('hidden');
             }
-            if (!pinValid && pinInput) {
+            if (!pinOk && pinInput) {
               pinInput.focus();
             } else if (sealInput) {
               sealInput.focus();
@@ -3752,7 +3786,6 @@
       const modal = document.getElementById('modal-confirm');
       const pinBox = document.getElementById('confirm-pin-box');
       const pinInput = document.getElementById('confirm-pin-input');
-      const sealWrapper = document.getElementById('confirm-seal-wrapper');
       const sealInput = document.getElementById('confirm-seal-input');
       const pinError = document.getElementById('confirm-pin-error');
       pendingConfirmAction = null;
@@ -3764,7 +3797,6 @@
         pinError.textContent = '';
         pinError.classList.add('hidden');
       }
-      if (sealWrapper) sealWrapper.classList.remove('hidden');
       if (pinBox) pinBox.classList.add('hidden');
       if (!modal) return;
       modal.classList.add('hidden');
@@ -3811,7 +3843,7 @@
     function confirmClearDemoData() {
       openConfirmModal(
         'Limpiar todos los datos',
-        'Esta acción borrará todas las tarjetas de pacientes y registros de asistencia. Escribe la contraseña de la sala para confirmar.',
+        'Esta acción borrará todas las tarjetas de pacientes y registros de asistencia. Escribe la contraseña de la sala y el código de sello para confirmar.',
         () => {
           patients = [];
           attendanceMap = {};
@@ -3829,7 +3861,7 @@
           renderHistorialTable();
           showToast('Todos los datos fueron limpiados.', 'info');
         },
-        { requirePin: true }
+        { requirePin: true, requireSeal: true }
       );
     }
     window.confirmClearDemoData = confirmClearDemoData;
@@ -3837,11 +3869,6 @@
     function copyWhatsAppReport() {
       const stats = calculateStatsForDate(selectedDateStr);
       const isPhysDay = isPhysiatristDay(selectedDateStr);
-      const rehabSummary = getPhysiotherapistsSummary();
-      const rehabLines = [
-        ...rehabSummary.licensedList.map(lic => `  - Lic. ${lic.name}: ${lic.totalPatients} pacientes a cargo (Hoy: ${lic.attendedToday})`),
-        `  - Pasantes (General): ${rehabSummary.pasantesTotalPatients} pacientes a cargo (Hoy: ${rehabSummary.pasantesAttendedToday})`
-      ].join('\n');
       const ageLines = AGE_GROUPS.map(g => {
         const sx = stats.ageSexCounts[g.id] || {
           M: 0,
@@ -3857,9 +3884,9 @@
           deptoElectroF: 0,
           deptoElectroTreatments: 0
         };
-        const gymTotalPac = sx.gymPatientsM + sx.gymPatientsF;
-        const electroTotalPac = sx.deptoElectroPatientsM + sx.deptoElectroPatientsF;
-        return `• ${g.label}: M: ${sx.M} | F: ${sx.F} (Total: ${sx.M + sx.F})\n    - Gimnasio (${gymTotalPac} pac / ${formatDecimal(sx.gymTreatments)} tr): M: ${sx.gymPatientsM} pac (${formatDecimal(sx.gymTreatmentsM)} tr) | F: ${sx.gymPatientsF} pac (${formatDecimal(sx.gymTreatmentsF)} tr)\n    - Depto. Electro (${electroTotalPac} pac / ${sx.deptoElectroTreatments} tr): M: ${sx.deptoElectroPatientsM} pac (${sx.deptoElectroM} tr) | F: ${sx.deptoElectroPatientsF} pac (${sx.deptoElectroF} tr)`;
+        const totalGymPac = (sx.gymPatientsM || 0) + (sx.gymPatientsF || 0);
+        const totalElectroPac = (sx.deptoElectroPatientsM || 0) + (sx.deptoElectroPatientsF || 0);
+        return `• ${g.label}: M: ${sx.M} | F: ${sx.F} (Total: ${sx.M + sx.F}) — Depto. Gym: ${totalGymPac} pac. / ${formatDecimal(sx.gymTreatments)} tr. [M: ${sx.gymPatientsM || 0}p/${formatDecimal(sx.gymTreatmentsM)}t | F: ${sx.gymPatientsF || 0}p/${formatDecimal(sx.gymTreatmentsF)}t] | Depto. Electro: ${totalElectroPac} pac. / ${sx.deptoElectroTreatments} tr. [M: ${sx.deptoElectroPatientsM || 0}p/${sx.deptoElectroM}t | F: ${sx.deptoElectroPatientsF || 0}p/${sx.deptoElectroF}t]`;
       }).join('\n');
 
       const reportText = [
@@ -3869,28 +3896,25 @@
         `👥 *Total Pacientes Atendidos:* ${stats.totalPatients}`,
         `⚧ *Total por Sexo:* Masculino (M): ${stats.mascCount} | Femenino (F): ${stats.femCount}`,
         ``,
-        `📊 *Rangos de Edad por Sexo (M / F):*`,
+        `📊 *Rangos de Edad por Sexo (M / F), Depto. Gimnasio y Depto. Electroterapia:*`,
         ageLines,
         ``,
         `🩺 *ÁREA DE FISIOTERAPIA (Aparte):* ${stats.fisioterapiaPatients} pacientes · ${formatDecimal(stats.fisioterapiaTotalTratamientos)} tratamientos`,
-        `  - Electroterapia: ${stats.electroPatients}`,
-        `  - Magnetoterapia: ${stats.magnetoPatients}`,
+        `  - Electroterapia (Corriente): ${stats.electroPatients}`,
+        `  - Magnetoterapia (Magneto): ${stats.magnetoPatients}`,
         `  - Termoterapia: ${stats.termoPatients}`,
-        `  - Gimnasio: ${stats.gimnasioPatients} pacientes (${formatDecimal(stats.gimnasioTreatments)} tratamientos x6.5)`,
+        `  - Gimnasio: ${stats.gimnasioPatients} pacientes (${formatDecimal(stats.gimnasioTreatments)} tratamientos x6)`,
         `  - MNT: ${stats.mntPatients}`,
         ``,
-        `⚡ *DEPARTAMENTO DE ELECTROTERAPIA (Aparte):* ${stats.deptoElectroPatients} pacientes · ${stats.deptoElectroTreatments} tratamientos (${stats.electroPatients} corriente + ${stats.magnetoPatients} magneto)`,
+        `⚡ *DEPARTAMENTO DE ELECTROTERAPIA (Aparte):* ${stats.deptoElectroPatients} pacientes · ${stats.deptoElectroTreatments} tratamientos (${stats.electroPatients} corr. + ${stats.magnetoPatients} mag.)`,
         ``,
-        `🧩 *TERAPIA OCUPACIONAL (Aparte):* ${stats.ocupacionalPatients} pacientes`,
+        `🧩 *TERAPIA OCUPACIONAL (Aparte):* ${stats.ocupacionalPatients} pacientes (Masculino M: ${stats.ocupacionalPatientsM} | Femenino F: ${stats.ocupacionalPatientsF})`,
         ``,
         `🦶🗣️🫧🩺 *PODOLOGÍA, FONIATRÍA, OZONOTERAPIA Y FISIATRÍA (Aparte):* ${stats.especialidadesTotal} atenciones`,
         `  - Podología: ${stats.podologiaPatients}`,
         `  - Foniatría: ${stats.foniatriaPatients}`,
         `  - Ozonoterapia: ${stats.ozonoterapiaPatients}`,
-        `  - Fisiatría: Consulta: ${stats.consultaFisiatraPatients} | Reconsulta: ${stats.reconsultaFisiatraPatients}`,
-        ``,
-        `🧑‍⚕️ *FISIOTERAPEUTAS (Aparte):*`,
-        rehabLines
+        `  - Fisiatría: Consulta: ${stats.consultaFisiatraPatients} | Reconsulta: ${stats.reconsultaFisiatraPatients}`
       ].join('\n');
 
       const tempTextarea = document.createElement('textarea');
@@ -3922,15 +3946,17 @@
         'Femenino (F)',
         'Fisioterapia Pacientes',
         'Fisioterapia Tratamientos',
-        'Depto Electro Pacientes',
-        'Depto Electro Tratamientos',
+        'Depto Electroterapia Pacientes',
+        'Depto Electroterapia Tratamientos (Corr+Mag)',
         'Electroterapia',
         'Magnetoterapia',
         'Termoterapia',
         'Gimnasio Pacientes',
         'Gimnasio Tratamientos (x6)',
         'MNT',
-        'Terapia Ocupacional',
+        'Terapia Ocupacional Total',
+        'Terapia Ocupacional (M)',
+        'Terapia Ocupacional (F)',
         'Podología',
         'Foniatría',
         'Ozonoterapia',
@@ -3960,6 +3986,8 @@
         formatDecimal(stats.gimnasioTreatments),
         stats.mntPatients,
         stats.ocupacionalPatients,
+        stats.ocupacionalPatientsM,
+        stats.ocupacionalPatientsF,
         stats.podologiaPatients,
         stats.foniatriaPatients,
         stats.ozonoterapiaPatients,
@@ -3993,15 +4021,17 @@
         'Femenino (F)',
         'Fisioterapia Pacientes',
         'Fisioterapia Tratamientos',
-        'Depto Electro Pacientes',
-        'Depto Electro Tratamientos',
+        'Depto Electroterapia Pacientes',
+        'Depto Electroterapia Tratamientos (Corr+Mag)',
         'Electroterapia',
         'Magnetoterapia',
         'Termoterapia',
         'Gimnasio Pacientes',
         'Gimnasio Tratamientos (x6)',
         'MNT',
-        'Terapia Ocupacional',
+        'Terapia Ocupacional Total',
+        'Terapia Ocupacional (M)',
+        'Terapia Ocupacional (F)',
         'Podología',
         'Foniatría',
         'Ozonoterapia',
@@ -4033,6 +4063,8 @@
           formatDecimal(st.gimnasioTreatments),
           st.mntPatients,
           st.ocupacionalPatients,
+          st.ocupacionalPatientsM,
+          st.ocupacionalPatientsF,
           st.podologiaPatients,
           st.foniatriaPatients,
           st.ozonoterapiaPatients,
