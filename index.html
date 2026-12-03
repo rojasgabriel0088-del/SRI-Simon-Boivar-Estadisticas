@@ -509,6 +509,10 @@
             <i class="fa-solid fa-chart-line"></i>
             <span>Historial</span>
           </button>
+          <button type="button" onclick="switchTab('secretaria')" id="nav-tab-secretaria" class="flex-1 sm:flex-initial px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold text-clinical-100 hover:text-white transition flex items-center justify-center gap-1.5">
+            <i class="fa-solid fa-folder-open"></i>
+            <span>Secretaría</span>
+          </button>
         </nav>
       </div>
     </div>
@@ -1067,6 +1071,39 @@
             </tbody>
           </table>
         </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- VISTA 4: PESTAÑA APARTE DE SECRETARÍA                                 -->
+    <!-- ===================================================================== -->
+    <section id="view-secretaria" class="hidden space-y-6">
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div>
+          <div class="flex items-center gap-2">
+            <span class="text-xs font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300">
+              Área Administrativa · Secretaría
+            </span>
+            <span id="secretaria-fecha-badge" class="text-xs font-bold text-clinical-700 capitalize"></span>
+          </div>
+          <h2 class="text-xl sm:text-2xl font-extrabold text-slate-900 mt-1">
+            Módulo de Secretaría
+          </h2>
+          <p class="text-xs sm:text-sm text-slate-500 mt-0.5">
+            Espacio dedicado a los reportes y controles administrativos para secretaría. Dime qué necesitas sacar aquí e iremos agregándolo paso a paso.
+          </p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <button onclick="switchTab('asistencia')" class="px-3.5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 text-xs sm:text-sm font-semibold transition flex items-center gap-2">
+            <i class="fa-solid fa-arrow-left"></i>
+            <span>Volver a Asistencia</span>
+          </button>
+        </div>
+      </div>
+
+      <div id="secretaria-workspace-container" class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 space-y-3">
+        <!-- Contenido listo para ir agregando los reportes de Secretaría -->
       </div>
     </section>
 
@@ -1838,7 +1875,7 @@
     }
 
     function switchTab(tabName) {
-      const tabs = ['asistencia', 'llegada', 'pacientes', 'licenciados', 'sesiones', 'historial'];
+      const tabs = ['asistencia', 'llegada', 'pacientes', 'licenciados', 'sesiones', 'historial', 'secretaria'];
       tabs.forEach(name => {
         const viewEl = document.getElementById(`view-${name}`);
         const navBtn = document.getElementById(`nav-tab-${name}`);
@@ -1867,9 +1904,374 @@
         renderSessionBookTable();
       } else if (tabName === 'historial') {
         renderHistorialTable();
+      } else if (tabName === 'secretaria') {
+        renderSecretariaTab();
       }
     }
     window.switchTab = switchTab;
+
+    function renderSecretariaTab() {
+      const fechaBadge = document.getElementById('secretaria-fecha-badge');
+      const container = document.getElementById('secretaria-workspace-container');
+      const reportDate = (typeof window.secretariaDateStr === 'string' && window.secretariaDateStr)
+        ? window.secretariaDateStr
+        : selectedDateStr;
+
+      if (fechaBadge) {
+        fechaBadge.textContent = `${formatSpanishDate(reportDate)}${getRelativeLabel(reportDate)}`;
+      }
+      if (!container) return;
+
+      const SECRETARIA_AGE_RANGES = [
+        { id: '0_5', label: '0 - 5 Años', min: 0, max: 5 },
+        { id: '6_11', label: '6 - 11 Años', min: 6, max: 11 },
+        { id: '12_17', label: '12 - 17 Años', min: 12, max: 17 },
+        { id: '18_59', label: '18 - 59 Años', min: 18, max: 59 },
+        { id: '60_68', label: '60 - 68 Años', min: 60, max: 68 },
+        { id: '69_plus', label: 'Más de 69 Años', min: 69, max: 999 }
+      ];
+
+      const SPECIALTIES = [
+        { key: 'FISIOTERAPIA', label: 'FISIOTERAPIA' },
+        { key: 'CONSULTA', label: 'CONSULTA' },
+        { key: 'FONIATRÍA', label: 'FONIATRÍA' },
+        { key: 'PODOLOGÍA', label: 'PODOLOGÍA' },
+        { key: 'OZONO', label: 'OZONO' }
+      ];
+
+      const normalizeSex = (rawSex) => {
+        const s = String(rawSex || '').trim().toUpperCase();
+        if (s === 'F' || s === 'FEMENINO' || s === 'MUJER' || s === 'FEMALE') return 'F';
+        if (s === 'M' || s === 'MASCULINO' || s === 'HOMBRE' || s === 'MALE') return 'M';
+        return null;
+      };
+
+      const resolveAgeRange = (rawAge) => {
+        if (rawAge === null || rawAge === undefined || String(rawAge).trim() === '') return null;
+        const ageNum = Number(rawAge);
+        if (isNaN(ageNum) || ageNum < 0 || ageNum > 130) return null;
+        if (ageNum <= 5) return SECRETARIA_AGE_RANGES[0];
+        if (ageNum <= 11) return SECRETARIA_AGE_RANGES[1];
+        if (ageNum <= 17) return SECRETARIA_AGE_RANGES[2];
+        if (ageNum <= 59) return SECRETARIA_AGE_RANGES[3];
+        if (ageNum <= 68) return SECRETARIA_AGE_RANGES[4];
+        return SECRETARIA_AGE_RANGES[5];
+      };
+
+      const normalizePatientSpecialties = (patient) => {
+        const matched = new Set();
+        const rawMods = Array.isArray(patient?.modalidades) ? patient.modalidades : [];
+        const rawEsp = Array.isArray(patient?.especialidades)
+          ? patient.especialidades
+          : (typeof patient?.especialidad === 'string' ? [patient.especialidad] : []);
+
+        const combined = [...rawMods, ...rawEsp].map(v => String(v || '').trim().toLowerCase());
+
+        combined.forEach(item => {
+          if (!item) return;
+          if (
+            item.includes('fisio') ||
+            item.includes('electro') ||
+            item.includes('magneto') ||
+            item.includes('termo') ||
+            item.includes('gimnasio') ||
+            item.includes('mnt') ||
+            item.includes('ocupacional')
+          ) {
+            matched.add('FISIOTERAPIA');
+          }
+          if (item.includes('consulta') || item.includes('fisiatr')) {
+            matched.add('CONSULTA');
+          }
+          if (item.includes('fonia') || item.includes('lenguaje') || item.includes('voz')) {
+            matched.add('FONIATRÍA');
+          }
+          if (item.includes('podo') || item.includes('pie')) {
+            matched.add('PODOLOGÍA');
+          }
+          if (item.includes('ozono')) {
+            matched.add('OZONO');
+          }
+        });
+
+        const physVisit = getPhysiatristVisitType(reportDate, patient?.id);
+        if (physVisit === 'consulta' || physVisit === 'reconsulta') {
+          matched.add('CONSULTA');
+        }
+
+        return Array.from(matched);
+      };
+
+      const matrix = {};
+      SECRETARIA_AGE_RANGES.forEach(r => {
+        matrix[r.id] = {};
+        SPECIALTIES.forEach(sp => {
+          matrix[r.id][sp.key] = { F: 0, M: 0 };
+        });
+      });
+
+      const attendedIds = Array.isArray(attendanceMap[reportDate]) ? attendanceMap[reportDate] : [];
+      const dayPhysMap = (physiatristMap[reportDate] && typeof physiatristMap[reportDate] === 'object')
+        ? physiatristMap[reportDate]
+        : {};
+
+      const candidateIdsSet = new Set([
+        ...attendedIds,
+        ...Object.keys(dayPhysMap)
+      ]);
+
+      const dayPatients = Array.from(candidateIdsSet)
+        .map(id => patients.find(p => p.id === id))
+        .filter(Boolean);
+
+      const uncategorizedNotes = [];
+
+      dayPatients.forEach(p => {
+        const sex = normalizeSex(p.sexo);
+        const ageRange = resolveAgeRange(p.edad);
+        const specs = normalizePatientSpecialties(p);
+        const fullName = `${p.nombre || ''} ${p.apellido || ''}`.trim() || `C.I. ${p.cedula || 'S/N'}`;
+
+        const missingParts = [];
+        if (!sex) missingParts.push('sexo');
+        if (!ageRange) missingParts.push('edad');
+        if (specs.length === 0) missingParts.push('especialidad');
+
+        if (missingParts.length > 0) {
+          uncategorizedNotes.push(`${fullName} (falta ${missingParts.join(', ')})`);
+        }
+
+        if (ageRange && sex && specs.length > 0) {
+          specs.forEach(spKey => {
+            matrix[ageRange.id][spKey][sex] += 1;
+          });
+        }
+      });
+
+      const colTotals = {};
+      SPECIALTIES.forEach(sp => {
+        colTotals[sp.key] = { F: 0, M: 0 };
+      });
+      let grandTotalF = 0;
+      let grandTotalM = 0;
+
+      const rowsHtml = SECRETARIA_AGE_RANGES.map(range => {
+        let rowTotalF = 0;
+        let rowTotalM = 0;
+
+        const specialtyCellsHtml = SPECIALTIES.map(sp => {
+          const cellData = matrix[range.id][sp.key];
+          rowTotalF += cellData.F;
+          rowTotalM += cellData.M;
+          colTotals[sp.key].F += cellData.F;
+          colTotals[sp.key].M += cellData.M;
+
+          return `
+            <td class="p-2 border border-slate-300 align-middle bg-white">
+              <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 text-center mb-1.5">
+                ${escapeHtml(range.label)}
+              </div>
+              <div class="space-y-1">
+                <div class="flex items-center justify-between px-2 py-1 rounded-lg bg-pink-50/90 border border-pink-200/80 text-xs">
+                  <span class="font-extrabold text-pink-900">F:</span>
+                  <span class="font-extrabold text-slate-900">${cellData.F}</span>
+                </div>
+                <div class="flex items-center justify-between px-2 py-1 rounded-lg bg-sky-50/90 border border-sky-200/80 text-xs">
+                  <span class="font-extrabold text-sky-900">M:</span>
+                  <span class="font-extrabold text-slate-900">${cellData.M}</span>
+                </div>
+              </div>
+            </td>
+          `;
+        }).join('');
+
+        grandTotalF += rowTotalF;
+        grandTotalM += rowTotalM;
+
+        return `
+          <tr class="hover:bg-slate-50/60 transition">
+            <th scope="row" class="p-2.5 border border-slate-300 bg-slate-50 text-left font-extrabold text-slate-900 text-xs sm:text-sm whitespace-nowrap">
+              ${escapeHtml(range.label)}
+            </th>
+            ${specialtyCellsHtml}
+            <td class="p-2 border border-slate-300 align-middle bg-amber-50/50">
+              <div class="text-[10px] font-extrabold uppercase tracking-wider text-amber-900 text-center mb-1.5">
+                ${escapeHtml(range.label)}
+              </div>
+              <div class="space-y-1">
+                <div class="flex items-center justify-between px-2 py-1 rounded-lg bg-pink-100/90 border border-pink-300/80 text-xs">
+                  <span class="font-extrabold text-pink-950">F:</span>
+                  <span class="font-extrabold text-pink-950">${rowTotalF}</span>
+                </div>
+                <div class="flex items-center justify-between px-2 py-1 rounded-lg bg-sky-100/90 border border-sky-300/80 text-xs">
+                  <span class="font-extrabold text-sky-950">M:</span>
+                  <span class="font-extrabold text-sky-950">${rowTotalM}</span>
+                </div>
+              </div>
+            </td>
+          </tr>
+        `;
+      }).join('');
+
+      const generalFooterCellsHtml = SPECIALTIES.map(sp => {
+        const cTot = colTotals[sp.key];
+        const cSum = cTot.F + cTot.M;
+        return `
+          <td class="p-2 border border-slate-400 bg-slate-100 align-middle">
+            <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-700 text-center mb-1">
+              Total ${escapeHtml(sp.label)} (${cSum})
+            </div>
+            <div class="space-y-1">
+              <div class="flex items-center justify-between px-2 py-1 rounded-lg bg-pink-100 border border-pink-300 text-xs">
+                <span class="font-extrabold text-pink-950">F:</span>
+                <span class="font-extrabold text-pink-950">${cTot.F}</span>
+              </div>
+              <div class="flex items-center justify-between px-2 py-1 rounded-lg bg-sky-100 border border-sky-300 text-xs">
+                <span class="font-extrabold text-sky-950">M:</span>
+                <span class="font-extrabold text-sky-950">${cTot.M}</span>
+              </div>
+            </div>
+          </td>
+        `;
+      }).join('');
+
+      const grandTotalGeneral = grandTotalF + grandTotalM;
+
+      window.exportSecretariaAgesSpecialtiesCSV = function () {
+        const headers = [
+          'Fecha',
+          'Rango de Edad',
+          ...SPECIALTIES.flatMap(sp => [`${sp.label} (F)`, `${sp.label} (M)`]),
+          'TOTAL Rango (F)',
+          'TOTAL Rango (M)',
+          'TOTAL Rango (F+M)'
+        ];
+
+        const csvLines = [headers.join(';')];
+        SECRETARIA_AGE_RANGES.forEach(range => {
+          let rF = 0;
+          let rM = 0;
+          const spCells = SPECIALTIES.flatMap(sp => {
+            const d = matrix[range.id][sp.key];
+            rF += d.F;
+            rM += d.M;
+            return [d.F, d.M];
+          });
+          csvLines.push([
+            reportDate,
+            range.label,
+            ...spCells,
+            rF,
+            rM,
+            rF + rM
+          ].join(';'));
+        });
+
+        const footerSpCells = SPECIALTIES.flatMap(sp => [colTotals[sp.key].F, colTotals[sp.key].M]);
+        csvLines.push([
+          reportDate,
+          'TOTAL GENERAL',
+          ...footerSpCells,
+          grandTotalF,
+          grandTotalM,
+          grandTotalGeneral
+        ].join(';'));
+
+        downloadFile(
+          '\uFEFF' + csvLines.join('\n'),
+          `Secretaria_Pacientes_Edades_Especialidades_${reportDate}.csv`,
+          'text/csv;charset=utf-8;'
+        );
+        showToast('Reporte de Secretaría descargado en CSV.', 'success');
+      };
+
+      const warningBannerHtml = uncategorizedNotes.length > 0
+        ? `
+          <div class="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-950 flex items-start gap-2.5">
+            <i class="fa-solid fa-triangle-exclamation text-amber-600 mt-0.5 shrink-0"></i>
+            <div>
+              <span class="font-extrabold">Aviso de registros por completar (${uncategorizedNotes.length}):</span>
+              <span>Los siguientes pacientes de la fecha seleccionada tienen algún dato pendiente para clasificarse en la planilla:</span>
+              <span class="font-semibold">${escapeHtml(uncategorizedNotes.join(' · '))}.</span>
+            </div>
+          </div>
+        `
+        : '';
+
+      container.innerHTML = `
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-200">
+          <div>
+            <h3 class="text-lg sm:text-xl font-extrabold uppercase tracking-tight text-slate-900">
+              PACIENTES POR EDADES Y ESPECIALIDADES
+            </h3>
+            <p class="text-xs text-slate-500 mt-0.5">
+              Cálculo automático en tiempo real desde las tarjetas y asistencias de la fecha seleccionada.
+            </p>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2.5">
+            <label class="flex items-center gap-2 bg-slate-50 border border-slate-300 rounded-xl px-3 py-1.5 text-xs font-bold text-slate-700">
+              <span>FECHA:</span>
+              <input type="date" id="secretaria-date-input" value="${escapeHtml(reportDate)}" onchange="window.secretariaDateStr = this.value; renderSecretariaTab();" class="bg-transparent font-extrabold text-slate-900 focus:outline-none" />
+            </label>
+            <button type="button" onclick="window.print()" class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 text-xs font-bold transition flex items-center gap-1.5">
+              <i class="fa-solid fa-print"></i>
+              <span>Imprimir</span>
+            </button>
+            <button type="button" onclick="window.exportSecretariaAgesSpecialtiesCSV()" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition flex items-center gap-1.5">
+              <i class="fa-solid fa-file-excel"></i>
+              <span>Exportar CSV</span>
+            </button>
+          </div>
+        </div>
+
+        ${warningBannerHtml}
+
+        <div class="overflow-x-auto rounded-xl border border-slate-300">
+          <table class="w-full border-collapse text-left min-w-[780px]">
+            <thead>
+              <tr class="bg-slate-800 text-white text-[11px] font-extrabold uppercase tracking-wider">
+                <th class="p-3 border border-slate-700 bg-slate-900">Rango de Edad</th>
+                <th class="p-3 border border-slate-700 text-center">FISIOTERAPIA</th>
+                <th class="p-3 border border-slate-700 text-center">CONSULTA</th>
+                <th class="p-3 border border-slate-700 text-center">FONIATRÍA</th>
+                <th class="p-3 border border-slate-700 text-center">PODOLOGÍA</th>
+                <th class="p-3 border border-slate-700 text-center">OZONO</th>
+                <th class="p-3 border border-slate-700 text-center bg-amber-900/90">TOTAL</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${rowsHtml}
+            </tbody>
+            <tfoot>
+              <tr class="bg-slate-200/80 font-extrabold text-slate-900">
+                <th scope="row" class="p-3 border border-slate-400 bg-slate-200 text-left text-xs uppercase">
+                  Total General<br>
+                  <span class="text-[11px] font-extrabold text-clinical-800">Gran Total: ${grandTotalGeneral}</span>
+                </th>
+                ${generalFooterCellsHtml}
+                <td class="p-2 border border-slate-400 bg-amber-100/90 align-middle">
+                  <div class="text-[10px] font-extrabold uppercase tracking-wider text-amber-950 text-center mb-1">
+                    Gran Total (${grandTotalGeneral})
+                  </div>
+                  <div class="space-y-1">
+                    <div class="flex items-center justify-between px-2 py-1 rounded-lg bg-pink-200/90 border border-pink-400 text-xs">
+                      <span class="font-extrabold text-pink-950">F:</span>
+                      <span class="font-extrabold text-pink-950">${grandTotalF}</span>
+                    </div>
+                    <div class="flex items-center justify-between px-2 py-1 rounded-lg bg-sky-200/90 border border-sky-400 text-xs">
+                      <span class="font-extrabold text-sky-950">M:</span>
+                      <span class="font-extrabold text-sky-950">${grandTotalM}</span>
+                    </div>
+                  </div>
+                </td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      `;
+    }
+    window.renderSecretariaTab = renderSecretariaTab;
 
     function loadDataFromStorage() {
       try {
