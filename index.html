@@ -59,6 +59,7 @@
       unsubPhysiatrist: null,
       unsubCalled: null,
       unsubDischarges: null,
+      unsubLicensedStaff: null,
       isApplyingRemote: false
     };
 
@@ -143,11 +144,13 @@
       if (typeof cloudBridge.unsubPhysiatrist === 'function') cloudBridge.unsubPhysiatrist();
       if (typeof cloudBridge.unsubCalled === 'function') cloudBridge.unsubCalled();
       if (typeof cloudBridge.unsubDischarges === 'function') cloudBridge.unsubDischarges();
+      if (typeof cloudBridge.unsubLicensedStaff === 'function') cloudBridge.unsubLicensedStaff();
       cloudBridge.unsubPatients = null;
       cloudBridge.unsubAttendance = null;
       cloudBridge.unsubPhysiatrist = null;
       cloudBridge.unsubCalled = null;
       cloudBridge.unsubDischarges = null;
+      cloudBridge.unsubLicensedStaff = null;
     }
 
     function startCloudRealtimeListeners() {
@@ -160,6 +163,7 @@
       const physiatristRef = getPublicDocRef('physiatrist_state');
       const calledRef = getPublicDocRef('called_queue_state');
       const dischargesRef = getPublicDocRef('discharges_state');
+      const licensedStaffRef = getPublicDocRef('licensed_staff_state');
 
       cloudBridge.unsubPatients = onSnapshot(
         patientsRef,
@@ -261,6 +265,26 @@
           console.error('Error escuchando altas en la nube:', err);
         }
       );
+
+      cloudBridge.unsubLicensedStaff = onSnapshot(
+        licensedStaffRef,
+        (snap) => {
+          cloudBridge.isApplyingRemote = true;
+          try {
+            if (snap.exists() && Array.isArray(snap.data().items)) {
+              window.applyRemoteState('licensedStaff', snap.data().items);
+            } else if (Array.isArray(window.licensedStaffList)) {
+              setDoc(licensedStaffRef, { items: window.licensedStaffList, updatedAt: new Date().toISOString() }, { merge: true });
+            }
+            setCloudStatusBadge('Nube Sincronizada', 'live');
+          } finally {
+            cloudBridge.isApplyingRemote = false;
+          }
+        },
+        (err) => {
+          console.error('Error escuchando licenciados en la nube:', err);
+        }
+      );
     }
 
     async function syncCollectionToCloud(collectionKey, value) {
@@ -285,10 +309,13 @@
           await setDoc(getPublicDocRef('physiatrist_state'), payload);
         } else if (collectionKey === 'calledQueue') {
           payload.map = value;
-          await setDoc(getPublicDocRef('called_queue_state'), payload, { merge: true });
+          await setDoc(getPublicDocRef('called_queue_state'), payload);
         } else if (collectionKey === 'discharges') {
           payload.map = value;
           await setDoc(getPublicDocRef('discharges_state'), payload);
+        } else if (collectionKey === 'licensedStaff') {
+          payload.items = value;
+          await setDoc(getPublicDocRef('licensed_staff_state'), payload);
         }
         setCloudStatusBadge('Nube Sincronizada', 'live');
       } catch (err) {
@@ -671,7 +698,7 @@
             </div>
           </div>
 
-          <!-- Desglose Separado por Áreas: Fisioterapia, Terapia Ocupacional y Podología / Foniatría / Ozonoterapia / Fisiatría -->
+          <!-- Desglose Separado por Áreas: Fisioterapia, Depto. Electroterapia, Terapia Ocupacional y Especialidades -->
           <div class="mt-4 pt-3.5 border-t border-slate-200 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
             <div class="bg-sky-50/70 border border-sky-200/80 rounded-xl p-3">
               <div class="flex items-center justify-between mb-1">
@@ -1090,7 +1117,7 @@
             Módulo de Secretaría
           </h2>
           <p class="text-xs sm:text-sm text-slate-500 mt-0.5">
-            Espacio dedicado a los reportes y controles administrativos para secretaría. Dime qué necesitas sacar aquí e iremos agregándolo paso a paso.
+            Reporte diario de pacientes atendidos por rangos de edad, especialidades y sexo (Femenino / Masculino).
           </p>
         </div>
 
@@ -1103,7 +1130,7 @@
       </div>
 
       <div id="secretaria-workspace-container" class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 space-y-3">
-        <!-- Contenido listo para ir agregando los reportes de Secretaría -->
+        <!-- Renderizado dinámico por JS -->
       </div>
     </section>
 
@@ -1681,7 +1708,8 @@
         attendanceMap,
         physiatristMap,
         calledQueueMap,
-        dischargesMap
+        dischargesMap,
+        licensedStaffList
       };
       downloadFile(JSON.stringify(payload, null, 2), `Respaldo_SRI_${getTodayISO()}.json`, 'application/json');
       showToast('Respaldo JSON descargado correctamente.', 'success');
@@ -1706,11 +1734,15 @@
             dischargesMap = typeof data.dischargesMap === 'object' && data.dischargesMap !== null
               ? data.dischargesMap
               : {};
+            licensedStaffList = Array.isArray(data.licensedStaffList)
+              ? data.licensedStaffList
+              : licensedStaffList;
             savePatientsToStorage();
             saveAttendanceToStorage();
             savePhysiatristToStorage();
             saveCalledQueueToStorage();
             saveDischargesToStorage();
+            saveLicensedStaffToStorage();
             recalculateAndRenderAll();
             renderPatientsCards();
             renderSessionBookTable();
@@ -2137,6 +2169,93 @@
 
       const grandTotalGeneral = grandTotalF + grandTotalM;
 
+      // Helper para extraer fecha ISO de ingreso del paciente (soporta campos comunes o ID con timestamp)
+      const resolvePatientEntryDateISO = (p) => {
+        if (!p || typeof p !== 'object') return null;
+        const rawCandidate = p.fechaIngreso || p.createdAt || p.fechaRegistro || p.fechaAlta || null;
+        if (rawCandidate) {
+          const str = String(rawCandidate).trim();
+          const isoMatch = str.match(/^(\d{4}-\d{2}-\d{2})/);
+          if (isoMatch) return isoMatch[1];
+          const parsed = new Date(str);
+          if (!isNaN(parsed.getTime())) return formatDateToISO(parsed);
+        }
+        const idMatch = String(p.id || '').match(/pac-(\d{13})/);
+        if (idMatch) {
+          const ts = Number(idMatch[1]);
+          if (!isNaN(ts) && ts > 0) {
+            return formatDateToISO(new Date(ts));
+          }
+        }
+        return null;
+      };
+
+      // Pacientes ingresados en la fecha seleccionada
+      const enteredDayPatients = patients.filter(p => resolvePatientEntryDateISO(p) === reportDate);
+
+      // Pacientes dados de alta en la fecha seleccionada
+      const dischargedDayPatients = patients
+        .map(p => {
+          const dInfo = (dischargesMap && typeof dischargesMap === 'object') ? dischargesMap[p.id] : null;
+          if (!dInfo || typeof dInfo !== 'object') return null;
+          const dReason = dInfo.reason === 'inasistencia'
+            ? 'inasistencia'
+            : (dInfo.reason === 'alta_medica' ? 'alta_medica' : null);
+          if (!dReason) return null;
+          const dDate = String(dInfo.date || '').slice(0, 10);
+          if (dDate !== reportDate) return null;
+          return {
+            patient: p,
+            reasonLabel: dReason === 'alta_medica' ? 'Alta Médica' : 'Inasistencia'
+          };
+        })
+        .filter(Boolean);
+
+      const renderPatientControlRows = (items, emptyMessage, showReasonBadge = false) => {
+        if (!Array.isArray(items) || items.length === 0) {
+          return `
+            <tr>
+              <td colspan="4" class="py-5 px-4 text-center text-xs text-slate-500">
+                ${escapeHtml(emptyMessage)}
+              </td>
+            </tr>
+          `;
+        }
+        return items.map(entry => {
+          const p = showReasonBadge ? entry.patient : entry;
+          const diagText = String(p.diagnostico || '').trim() || 'Sin diagnóstico registrado';
+          return `
+            <tr class="hover:bg-slate-50/80 transition">
+              <td class="py-2.5 px-3 border-t border-slate-200 font-bold text-slate-900 text-xs sm:text-sm">
+                ${escapeHtml(p.nombre || '—')}
+              </td>
+              <td class="py-2.5 px-3 border-t border-slate-200 font-bold text-slate-900 text-xs sm:text-sm">
+                ${escapeHtml(p.apellido || '—')}
+              </td>
+              <td class="py-2.5 px-3 border-t border-slate-200 font-semibold text-slate-700 text-xs sm:text-sm whitespace-nowrap">
+                ${escapeHtml(p.cedula || '—')}
+              </td>
+              <td class="py-2.5 px-3 border-t border-slate-200 text-slate-700 text-xs sm:text-sm">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <span>${escapeHtml(diagText)}</span>
+                  ${showReasonBadge ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-200">${escapeHtml(entry.reasonLabel)}</span>` : ''}
+                </div>
+              </td>
+            </tr>
+          `;
+        }).join('');
+      };
+
+      const enteredRowsHtml = renderPatientControlRows(
+        enteredDayPatients,
+        'No hay pacientes ingresados en esta fecha.'
+      );
+      const dischargedRowsHtml = renderPatientControlRows(
+        dischargedDayPatients,
+        'No hay pacientes dados de alta en esta fecha.',
+        true
+      );
+
       window.exportSecretariaAgesSpecialtiesCSV = function () {
         const headers = [
           'Fecha',
@@ -2190,22 +2309,21 @@
           <div class="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-950 flex items-start gap-2.5">
             <i class="fa-solid fa-triangle-exclamation text-amber-600 mt-0.5 shrink-0"></i>
             <div>
-              <span class="font-extrabold">Aviso de registros por completar (${uncategorizedNotes.length}):</span>
-              <span>Los siguientes pacientes de la fecha seleccionada tienen algún dato pendiente para clasificarse en la planilla:</span>
-              <span class="font-semibold">${escapeHtml(uncategorizedNotes.join(' · '))}.</span>
+              <span class="font-extrabold">Pacientes del día con datos incompletos para el cruce:</span>
+              <span>${escapeHtml(uncategorizedNotes.join(' · '))}</span>
             </div>
           </div>
         `
         : '';
 
       container.innerHTML = `
-        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-200">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-200">
           <div>
-            <h3 class="text-lg sm:text-xl font-extrabold uppercase tracking-tight text-slate-900">
-              PACIENTES POR EDADES Y ESPECIALIDADES
+            <h3 class="text-base sm:text-lg font-extrabold text-slate-900">
+              Pacientes Atendidos por Rangos de Edad y Especialidades (F / M)
             </h3>
             <p class="text-xs text-slate-500 mt-0.5">
-              Cálculo automático en tiempo real desde las tarjetas y asistencias de la fecha seleccionada.
+              Cada casilla muestra la cantidad de pacientes atendidos en la fecha seleccionada separada por <strong>Femenino (F)</strong> y <strong>Masculino (M)</strong>.
             </p>
           </div>
 
@@ -2268,6 +2386,88 @@
               </tr>
             </tfoot>
           </table>
+        </div>
+
+        <!-- Control Diario Debajo del Cuadro: Ingresados y Dados de Alta -->
+        <div class="mt-6 pt-5 border-t border-slate-200 space-y-5">
+          <div>
+            <h4 class="text-sm sm:text-base font-extrabold text-slate-900">
+              Control Diario de Ingresos y Altas (${escapeHtml(reportDate)})
+            </h4>
+            <p class="text-xs text-slate-500 mt-0.5">
+              Listado de pacientes ingresados y dados de alta en la fecha seleccionada con su total correspondiente.
+            </p>
+          </div>
+
+          <div class="grid grid-cols-1 xl:grid-cols-2 gap-5">
+            <!-- Lista de Pacientes Ingresados ese Día -->
+            <div class="rounded-xl border border-emerald-200 bg-white overflow-hidden flex flex-col justify-between">
+              <div>
+                <div class="px-4 py-3 bg-emerald-50 border-b border-emerald-200 flex items-center justify-between">
+                  <span class="text-xs sm:text-sm font-extrabold text-emerald-950 flex items-center gap-2">
+                    <i class="fa-solid fa-user-plus text-emerald-700"></i>
+                    <span>Pacientes Ingresados ese Día</span>
+                  </span>
+                  <span class="text-xs font-extrabold px-2.5 py-0.5 rounded-full bg-emerald-600 text-white">
+                    Total: ${enteredDayPatients.length}
+                  </span>
+                </div>
+                <div class="overflow-x-auto">
+                  <table class="w-full text-left border-collapse">
+                    <thead>
+                      <tr class="bg-slate-100 text-slate-700 text-[11px] font-extrabold uppercase tracking-wider">
+                        <th class="py-2.5 px-3">Nombre</th>
+                        <th class="py-2.5 px-3">Apellido</th>
+                        <th class="py-2.5 px-3">Cédula</th>
+                        <th class="py-2.5 px-3">Diagnóstico</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      ${enteredRowsHtml}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+              <div class="px-4 py-2.5 bg-emerald-50/70 border-t border-emerald-200 flex items-center justify-between text-xs font-extrabold text-emerald-950">
+                <span>Total Pacientes Ingresados:</span>
+                <span>${enteredDayPatients.length}</span>
+              </div>
+            </div>
+
+            <!-- Lista de Pacientes Dados de Alta ese Día -->
+            <div class="rounded-xl border border-rose-200 bg-white overflow-hidden flex flex-col justify-between">
+              <div>
+                <div class="px-4 py-3 bg-rose-50 border-b border-rose-200 flex items-center justify-between">
+                  <span class="text-xs sm:text-sm font-extrabold text-rose-950 flex items-center gap-2">
+                    <i class="fa-solid fa-user-check text-rose-700"></i>
+                    <span>Pacientes Dados de Alta ese Día</span>
+                  </span>
+                  <span class="text-xs font-extrabold px-2.5 py-0.5 rounded-full bg-rose-600 text-white">
+                    Total: ${dischargedDayPatients.length}
+                  </span>
+                </div>
+                <div class="overflow-x-auto">
+                  <table class="w-full text-left border-collapse">
+                    <thead>
+                      <tr class="bg-slate-100 text-slate-700 text-[11px] font-extrabold uppercase tracking-wider">
+                        <th class="py-2.5 px-3">Nombre</th>
+                        <th class="py-2.5 px-3">Apellido</th>
+                        <th class="py-2.5 px-3">Cédula</th>
+                        <th class="py-2.5 px-3">Diagnóstico</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      ${dischargedRowsHtml}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+              <div class="px-4 py-2.5 bg-rose-50/70 border-t border-rose-200 flex items-center justify-between text-xs font-extrabold text-rose-950">
+                <span>Total Pacientes Dados de Alta:</span>
+                <span>${dischargedDayPatients.length}</span>
+              </div>
+            </div>
+          </div>
         </div>
       `;
     }
@@ -2342,6 +2542,9 @@
 
     function saveLicensedStaffToStorage() {
       localStorage.setItem(STORAGE_KEYS.LICENSED_STAFF, JSON.stringify(licensedStaffList));
+      if (typeof window.syncCollectionToCloud === 'function') {
+        window.syncCollectionToCloud('licensedStaff', licensedStaffList);
+      }
     }
 
     function savePatientsToStorage() {
@@ -2390,6 +2593,7 @@
         renderPatientsCards();
         renderArrivalQueueTable();
         renderSessionBookTable();
+        renderSecretariaTab();
       } else if (collectionKey === 'attendance' && remoteValue && typeof remoteValue === 'object') {
         attendanceMap = remoteValue;
         localStorage.setItem(STORAGE_KEYS.ATTENDANCE, JSON.stringify(attendanceMap));
@@ -2397,11 +2601,13 @@
         renderHistorialTable();
         renderArrivalQueueTable();
         renderSessionBookTable();
+        renderSecretariaTab();
       } else if (collectionKey === 'physiatrist' && remoteValue && typeof remoteValue === 'object') {
         physiatristMap = remoteValue;
         localStorage.setItem(STORAGE_KEYS.PHYSIATRIST, JSON.stringify(physiatristMap));
         recalculateAndRenderAll();
         renderHistorialTable();
+        renderSecretariaTab();
       } else if (collectionKey === 'calledQueue' && remoteValue && typeof remoteValue === 'object') {
         calledQueueMap = remoteValue;
         localStorage.setItem(STORAGE_KEYS.CALLED_QUEUE, JSON.stringify(calledQueueMap));
@@ -2412,6 +2618,10 @@
         renderSessionBookTable();
         renderPatientsCards();
         renderAsistenciaList();
+      } else if (collectionKey === 'licensedStaff' && Array.isArray(remoteValue)) {
+        licensedStaffList = remoteValue;
+        localStorage.setItem(STORAGE_KEYS.LICENSED_STAFF, JSON.stringify(licensedStaffList));
+        renderPhysiotherapistsBreakdown();
       }
     };
 
@@ -2922,20 +3132,20 @@
                 </div>
               </div>
               <div class="space-y-1.5 text-[10px] pt-1.5 border-t border-slate-200/80">
-                <div class="bg-teal-50/90 border border-teal-100 text-teal-950 px-2 py-1.5 rounded-lg" title="Depto. Gimnasio: pacientes y tratamientos (×6) por sexo">
+                <div class="bg-teal-50/90 border border-teal-100 text-teal-950 px-2 py-1.5 rounded-lg" title="Pacientes y tratamientos de Gimnasio (×6) por sexo">
                   <div class="flex items-center justify-between font-bold mb-0.5">
-                    <span>Depto. Gimnasio:</span>
-                    <span class="font-extrabold text-teal-800">${totalGymPatients} pac. · ${formatDecimal(sexData.gymTreatments)} tr.</span>
+                    <span>Gym (${totalGymPatients}p · ×6):</span>
+                    <span class="font-extrabold text-teal-800">${formatDecimal(sexData.gymTreatments)}</span>
                   </div>
                   <div class="flex items-center justify-between text-[10px] font-semibold text-teal-900">
                     <span>M: <strong>${sexData.gymPatientsM || 0}p/${formatDecimal(sexData.gymTreatmentsM)}t</strong></span>
                     <span>F: <strong>${sexData.gymPatientsF || 0}p/${formatDecimal(sexData.gymTreatmentsF)}t</strong></span>
                   </div>
                 </div>
-                <div class="bg-blue-50/90 border border-blue-100 text-blue-950 px-2 py-1.5 rounded-lg" title="Depto. Electroterapia: pacientes y tratamientos (Electro + Magneto) por sexo">
+                <div class="bg-blue-50/90 border border-blue-100 text-blue-950 px-2 py-1.5 rounded-lg" title="Depto. Electroterapia (Corriente + Magneto) por sexo">
                   <div class="flex items-center justify-between font-bold mb-0.5">
-                    <span>Depto. Electro:</span>
-                    <span class="font-extrabold text-blue-800">${totalDeptoElectroPatients} pac. · ${sexData.deptoElectroTreatments} tr.</span>
+                    <span>Dpto. Electro (${totalDeptoElectroPatients}p):</span>
+                    <span class="font-extrabold text-blue-800">${sexData.deptoElectroTreatments} tr.</span>
                   </div>
                   <div class="flex items-center justify-between text-[10px] font-semibold text-blue-900">
                     <span>M: <strong>${sexData.deptoElectroPatientsM || 0}p/${sexData.deptoElectroM}t</strong></span>
@@ -2975,6 +3185,7 @@
       });
 
       patients.forEach(p => {
+        if (getDischargeInfo(p.id)) return;
         const assigned = Array.isArray(p?.diasSemana) ? p.diasSemana : [];
         assigned.forEach(dKey => {
           if (Object.prototype.hasOwnProperty.call(dayCounts, dKey)) {
