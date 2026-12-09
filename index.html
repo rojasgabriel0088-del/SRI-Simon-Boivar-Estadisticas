@@ -1511,6 +1511,19 @@
     let calledQueueMap = {};
     let dischargesMap = {};
     let licensedStaffList = [];
+
+    function formatDateToISO(dateObj) {
+      const y = dateObj.getFullYear();
+      const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+      const d = String(dateObj.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    }
+
+    function getTodayISO() {
+      const now = new Date();
+      return formatDateToISO(now);
+    }
+
     let selectedDateStr = getTodayISO();
 
     function normalizeStaffName(name) {
@@ -1714,47 +1727,126 @@
       showToast(`${fullName} marcado como dado de alta.`, 'success');
       recalculateAndRenderAll();
       renderPatientsCards();
-      renderSessionBookTable();
       renderSecretariaTab();
     }
     window.dischargePatientFromReconsulta = dischargePatientFromReconsulta;
 
-    // Amplía la meta de sesiones del paciente para que continúe con el mismo tratamiento
-    function continueSameTreatmentFromReconsulta(patientId, extraSessions = 10) {
+    function getTotalAttendanceCount(patientId) {
+      let count = 0;
+      Object.values(attendanceMap).forEach(ids => {
+        if (Array.isArray(ids) && ids.includes(patientId)) {
+          count += 1;
+        }
+      });
+      return count;
+    }
+
+    function getCumulativeSessions(patientId) {
+      const patient = patients.find(p => p.id === patientId);
+      const cycleStartDate = patient && typeof patient.reconsultaCycleStartDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(patient.reconsultaCycleStartDate)
+        ? patient.reconsultaCycleStartDate
+        : null;
+
+      if (!cycleStartDate) {
+        return getTotalAttendanceCount(patientId);
+      }
+
+      let countInCycle = 0;
+      Object.entries(attendanceMap).forEach(([dateKey, ids]) => {
+        if (Array.isArray(ids) && ids.includes(patientId) && /^\d{4}-\d{2}-\d{2}$/.test(dateKey) && dateKey >= cycleStartDate) {
+          countInCycle += 1;
+        }
+      });
+      return countInCycle;
+    }
+
+    // Amplía la meta de sesiones del paciente para que continúe con el mismo tratamiento y reinicie el ciclo desde la fecha indicada
+    function continueSameTreatmentFromReconsulta(patientId, extraSessions = null) {
       const idx = patients.findIndex(p => p.id === patientId);
       if (idx < 0) return;
       const patient = patients[idx];
-      const cumSessions = getCumulativeSessions(patientId);
-      const currentMeta = Number(patient.sesionesMeta) || 10;
-      const baseCount = Math.max(currentMeta, cumSessions);
-      const nextMeta = baseCount + Number(extraSessions || 10);
+      const fallbackDate = selectedDateStr || getTodayISO();
+
+      if (extraSessions === null || extraSessions === undefined) {
+        const currentMeta = Number(patient.sesionesMeta) || 10;
+        window.sameTreatmentDraftMap = window.sameTreatmentDraftMap || {};
+        window.sameTreatmentDraftMap[patientId] = {
+          sessions: window.sameTreatmentDraftMap[patientId]?.sessions ?? currentMeta,
+          reconsultaDate: window.sameTreatmentDraftMap[patientId]?.reconsultaDate ?? fallbackDate
+        };
+        renderSecretariaTab();
+        setTimeout(() => {
+          const inputEl = document.getElementById(`same-treatment-sessions-${patientId}`);
+          if (inputEl) {
+            inputEl.focus();
+            inputEl.select();
+          }
+        }, 20);
+        return;
+      }
+
+      const nextMeta = Math.max(1, Number(extraSessions) || 10);
+      const dateInputEl = document.getElementById(`same-treatment-date-${patientId}`);
+      const chosenCycleStartDate = (dateInputEl && /^\d{4}-\d{2}-\d{2}$/.test(dateInputEl.value))
+        ? dateInputEl.value
+        : fallbackDate;
+      const totalSessionsHist = getTotalAttendanceCount(patientId);
+
+      if (window.sameTreatmentDraftMap && typeof window.sameTreatmentDraftMap === 'object') {
+        delete window.sameTreatmentDraftMap[patientId];
+      }
 
       patients[idx] = {
         ...patient,
+        reconsultaCycleStartDate: chosenCycleStartDate,
+        reconsultaCycleBaseSessions: totalSessionsHist,
+        lastReconsultaDate: chosenCycleStartDate,
         sesionesMeta: nextMeta
       };
       savePatientsToStorage();
-      showToast(`${patient.nombre} ${patient.apellido} continúa con el mismo tratamiento (nueva meta: ${nextMeta} sesiones).`, 'success');
+      showToast(`${patient.nombre} ${patient.apellido} continúa con el mismo tratamiento (${nextMeta} sesiones nuevas desde ${chosenCycleStartDate}).`, 'success');
       recalculateAndRenderAll();
       renderPatientsCards();
       renderSecretariaTab();
     }
     window.continueSameTreatmentFromReconsulta = continueSameTreatmentFromReconsulta;
 
-    // Abre la tarjeta del paciente con el modo de cambio de tratamiento en reconsulta habilitado
+    function confirmSameTreatmentFromInlineBox(patientId) {
+      const sessionsEl = document.getElementById(`same-treatment-sessions-${patientId}`);
+      const rawVal = sessionsEl ? Number(sessionsEl.value) : 10;
+      const nextSessions = !isNaN(rawVal) && rawVal >= 1 ? Math.floor(rawVal) : 10;
+      continueSameTreatmentFromReconsulta(patientId, nextSessions);
+    }
+    window.confirmSameTreatmentFromInlineBox = confirmSameTreatmentFromInlineBox;
+
+    function cancelSameTreatmentInlineBox(patientId) {
+      if (window.sameTreatmentDraftMap && typeof window.sameTreatmentDraftMap === 'object') {
+        delete window.sameTreatmentDraftMap[patientId];
+      }
+      renderSecretariaTab();
+    }
+    window.cancelSameTreatmentInlineBox = cancelSameTreatmentInlineBox;
+
+    // Abre la tarjeta del paciente con el modo de cambio de tratamiento en reconsulta habilitado y prepara el nuevo ciclo de sesiones
     function openPatientForTreatmentChange(patientId) {
       const idx = patients.findIndex(p => p.id === patientId);
       if (idx < 0) return;
       const patient = patients[idx];
-      const cumSessions = getCumulativeSessions(patientId);
+      const cicloInicioFecha = selectedDateStr || getTodayISO();
+      const totalSessionsHist = getTotalAttendanceCount(patientId);
       const currentMeta = Number(patient.sesionesMeta) || 10;
-      if (cumSessions >= currentMeta) {
-        patients[idx] = {
-          ...patient,
-          sesionesMeta: Math.max(currentMeta, cumSessions) + 10
-        };
-        savePatientsToStorage();
-      }
+
+      patients[idx] = {
+        ...patient,
+        reconsultaCycleStartDate: cicloInicioFecha,
+        reconsultaCycleBaseSessions: totalSessionsHist,
+        sesionesMeta: currentMeta
+      };
+      savePatientsToStorage();
+      recalculateAndRenderAll();
+      renderPatientsCards();
+      renderSecretariaTab();
+
       openPatientModal(patientId);
       const reconsultaChk = document.getElementById('paciente-cambio-reconsulta');
       const reconsultaDate = document.getElementById('paciente-fecha-nuevo-tratamiento');
@@ -1762,8 +1854,8 @@
         reconsultaChk.checked = true;
         toggleReconsultaDateField();
       }
-      if (reconsultaDate && !reconsultaDate.value) {
-        reconsultaDate.value = selectedDateStr || getTodayISO();
+      if (reconsultaDate) {
+        reconsultaDate.value = cicloInicioFecha;
       }
     }
     window.openPatientForTreatmentChange = openPatientForTreatmentChange;
@@ -2301,7 +2393,16 @@
 
       const grandTotalGeneral = grandTotalF + grandTotalM;
 
-      // Helper para extraer fecha ISO de ingreso del paciente (soporta campos comunes o ID con timestamp)
+      let activePatientsCount = 0;
+      let inactivePatientsCount = 0;
+      patients.forEach(p => {
+        if (getDischargeInfo(p.id)) {
+          inactivePatientsCount += 1;
+        } else {
+          activePatientsCount += 1;
+        }
+      });
+
       const resolvePatientEntryDateISO = (p) => {
         if (!p || typeof p !== 'object') return null;
         const rawCandidate = p.fechaIngreso || p.createdAt || p.fechaRegistro || p.fechaAlta || null;
@@ -2322,10 +2423,8 @@
         return null;
       };
 
-      // Pacientes ingresados en la fecha seleccionada
       const enteredDayPatients = patients.filter(p => resolvePatientEntryDateISO(p) === reportDate);
 
-      // Pacientes dados de alta en la fecha seleccionada
       const dischargedDayPatients = patients
         .map(p => {
           const dInfo = (dischargesMap && typeof dischargesMap === 'object') ? dischargesMap[p.id] : null;
@@ -2343,7 +2442,6 @@
         })
         .filter(Boolean);
 
-      // Pacientes activos listos para pasar a reconsulta (cumplieron o superaron sus sesiones indicadas)
       const readyForReconsultaPatients = patients
         .filter(p => !getDischargeInfo(p.id))
         .map(p => {
@@ -2357,11 +2455,6 @@
           };
         })
         .filter(item => item.isReady);
-
-      // Conteo general de pacientes activos e inactivos (dados de alta)
-      const inactivePatientsList = patients.filter(p => Boolean(getDischargeInfo(p.id)));
-      const inactivePatientsCount = inactivePatientsList.length;
-      const activePatientsCount = Math.max(0, patients.length - inactivePatientsCount);
 
       const renderPatientControlRows = (items, emptyMessage, showReasonBadge = false) => {
         if (!Array.isArray(items) || items.length === 0) {
@@ -2417,6 +2510,13 @@
         `
         : readyForReconsultaPatients.map(({ patient: p, cumSessions, metaSessions }) => {
             const diagText = String(p.diagnostico || '').trim() || 'Sin diagnóstico registrado';
+            const draftEntry = (window.sameTreatmentDraftMap && typeof window.sameTreatmentDraftMap === 'object')
+              ? window.sameTreatmentDraftMap[p.id]
+              : null;
+            const isEditingSameTreatment = Boolean(draftEntry);
+            const draftSessions = isEditingSameTreatment ? (draftEntry.sessions ?? metaSessions) : metaSessions;
+            const draftDate = isEditingSameTreatment ? (draftEntry.reconsultaDate ?? reportDate) : reportDate;
+
             return `
               <tr class="hover:bg-amber-50/50 transition">
                 <td class="py-2.5 px-3 border-t border-slate-200 font-bold text-slate-900 text-xs sm:text-sm">
@@ -2429,24 +2529,51 @@
                   ${escapeHtml(p.cedula || '—')}
                 </td>
                 <td class="py-2.5 px-3 border-t border-slate-200 text-slate-700 text-xs sm:text-sm">
-                  <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                    <div class="flex flex-wrap items-center gap-2">
-                      <span>${escapeHtml(diagText)}</span>
-                      <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300">
-                        ${cumSessions} / ${metaSessions} sesiones
-                      </span>
+                  <div class="flex flex-col gap-2">
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div class="flex flex-wrap items-center gap-2">
+                        <span>${escapeHtml(diagText)}</span>
+                        <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300">
+                          ${cumSessions} / ${metaSessions} sesiones
+                        </span>
+                      </div>
+                      <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+                        <button type="button" onclick="dischargePatientFromReconsulta('${escapeHtml(p.id)}')" class="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold transition shadow-2xs">
+                          Dado de alta
+                        </button>
+                        <button type="button" onclick="continueSameTreatmentFromReconsulta('${escapeHtml(p.id)}')" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold transition shadow-2xs">
+                          Continúa con el mismo tratamiento
+                        </button>
+                        <button type="button" onclick="openPatientForTreatmentChange('${escapeHtml(p.id)}')" class="px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-slate-950 text-[11px] font-extrabold transition shadow-2xs">
+                          Continúa con cambio de tratamiento
+                        </button>
+                      </div>
                     </div>
-                    <div class="flex flex-wrap items-center gap-1.5 shrink-0">
-                      <button type="button" onclick="dischargePatientFromReconsulta('${escapeHtml(p.id)}')" class="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold transition shadow-2xs">
-                        Dado de alta
-                      </button>
-                      <button type="button" onclick="continueSameTreatmentFromReconsulta('${escapeHtml(p.id)}')" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold transition shadow-2xs">
-                        Continúa con el mismo tratamiento
-                      </button>
-                      <button type="button" onclick="openPatientForTreatmentChange('${escapeHtml(p.id)}')" class="px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-slate-950 text-[11px] font-extrabold transition shadow-2xs">
-                        Continúa con cambio de tratamiento
-                      </button>
-                    </div>
+
+                    ${isEditingSameTreatment ? `
+                      <div class="p-2.5 rounded-xl bg-emerald-50/90 border border-emerald-300 flex flex-wrap items-end gap-2.5">
+                        <div>
+                          <label for="same-treatment-sessions-${escapeHtml(p.id)}" class="block text-[10px] font-extrabold uppercase tracking-wider text-emerald-950 mb-1">
+                            Sesiones nuevas (ej. 10, 15, 20)
+                          </label>
+                          <input type="number" id="same-treatment-sessions-${escapeHtml(p.id)}" min="1" max="100" value="${escapeHtml(String(draftSessions))}" onkeydown="if(event.key==='Enter'){event.preventDefault();confirmSameTreatmentFromInlineBox('${escapeHtml(p.id)}');}" class="w-28 px-2.5 py-1.5 rounded-lg border border-emerald-400 bg-white text-xs font-extrabold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600" />
+                        </div>
+                        <div>
+                          <label for="same-treatment-date-${escapeHtml(p.id)}" class="block text-[10px] font-extrabold uppercase tracking-wider text-emerald-950 mb-1">
+                            Fecha de reconsulta
+                          </label>
+                          <input type="date" id="same-treatment-date-${escapeHtml(p.id)}" value="${escapeHtml(draftDate)}" class="px-2.5 py-1.5 rounded-lg border border-emerald-400 bg-white text-xs font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600" />
+                        </div>
+                        <div class="flex items-center gap-1.5">
+                          <button type="button" onclick="confirmSameTreatmentFromInlineBox('${escapeHtml(p.id)}')" class="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold transition shadow-2xs">
+                            Iniciar ciclo
+                          </button>
+                          <button type="button" onclick="cancelSameTreatmentInlineBox('${escapeHtml(p.id)}')" class="px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 text-xs font-bold transition">
+                            Cancelar
+                          </button>
+                        </div>
+                      </div>
+                    ` : ''}
                   </div>
                 </td>
               </tr>
@@ -2846,7 +2973,6 @@
       }
     }
 
-    // Aplica actualizaciones en tiempo real desde Firestore sin disparar bucles de guardado
     window.applyRemoteState = function (collectionKey, remoteData) {
       if (!collectionKey) return;
 
@@ -3563,16 +3689,6 @@
       }).join('');
     }
     window.renderWeeklyScheduleOverview = renderWeeklyScheduleOverview;
-
-    function getCumulativeSessions(patientId) {
-      let count = 0;
-      Object.values(attendanceMap).forEach(ids => {
-        if (Array.isArray(ids) && ids.includes(patientId)) {
-          count += 1;
-        }
-      });
-      return count;
-    }
 
     function getPatientSessionDates(patientId) {
       const dates = [];
@@ -4324,6 +4440,13 @@
                 </div>
               ` : ''}
 
+              ${p.lastReconsultaDate ? `
+                <div class="bg-emerald-50/90 border border-emerald-300 text-emerald-950 px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-2">
+                  <i class="fa-solid fa-calendar-check text-emerald-700 shrink-0"></i>
+                  <span>Pasó a reconsulta el: ${escapeHtml(formatShortSessionDate(p.lastReconsultaDate))} (${escapeHtml(p.lastReconsultaDate)})</span>
+                </div>
+              ` : ''}
+
               <div class="grid grid-cols-3 gap-2 pt-1">
                 <div class="bg-slate-50 border border-slate-200/80 rounded-xl px-2.5 py-2 text-center">
                   <span class="block text-[10px] font-bold uppercase text-slate-400">Edad</span>
@@ -4687,6 +4810,13 @@
               };
             }
 
+            const newCycleStart = isReconsultaChange && /^\d{4}-\d{2}-\d{2}$/.test(effectiveFromDate)
+              ? effectiveFromDate
+              : (existingPatient.reconsultaCycleStartDate || null);
+            const newCycleBase = isReconsultaChange && /^\d{4}-\d{2}-\d{2}$/.test(effectiveFromDate)
+              ? getTotalAttendanceCount(existingPatient.id)
+              : existingPatient.reconsultaCycleBaseSessions;
+
             patients[idx] = {
               ...existingPatient,
               numeroTarjeta,
@@ -4699,15 +4829,21 @@
               modalidades: updatedModalidades,
               modalidadesCantidad: updatedModalidadesCantidad,
               historialTratamientos: updatedHistorial,
+              reconsultaCycleStartDate: newCycleStart,
+              reconsultaCycleBaseSessions: newCycleBase,
               sesionesMeta,
               diagnostico,
               detallesTratamiento,
               rehabilitadorTipo,
               rehabilitadorNombre
             };
+            savePatientsToStorage();
+            recalculateAndRenderAll();
+            renderPatientsCards();
+            renderSecretariaTab();
             showToast(
               isReconsultaChange
-                ? `Tratamiento actualizado desde ${effectiveFromDate} para ${nombre} ${apellido} (días anteriores conservados).`
+                ? `Tratamiento actualizado desde ${effectiveFromDate} para ${nombre} ${apellido} (nuevo ciclo de ${sesionesMeta} sesiones iniciado).`
                 : `Tarjeta actualizada: ${nombre} ${apellido}.`,
               'success'
             );
@@ -4741,6 +4877,7 @@
         recalculateAndRenderAll();
         renderPatientsCards();
         renderSessionBookTable();
+        renderSecretariaTab();
       } catch (err) {
         console.error('Error al guardar paciente:', err);
         showToast('Ocurrió un error al guardar el paciente.', 'error');
