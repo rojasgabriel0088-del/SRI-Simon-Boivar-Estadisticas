@@ -1312,18 +1312,17 @@
           <div id="reconsulta-fecha-wrap" class="hidden pt-1">
             <label class="block text-[11px] font-bold text-amber-950 uppercase mb-1">Fecha desde la cual aplica el nuevo tratamiento</label>
             <input type="date" id="paciente-fecha-nuevo-tratamiento" class="w-full sm:w-60 px-3 py-2 rounded-xl border border-amber-300 bg-white text-xs sm:text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-amber-500" />
+            <div class="mt-2.5">
+              <label class="block text-[11px] font-bold text-amber-950 uppercase mb-1">Nueva cantidad de sesiones indicadas en reconsulta</label>
+              <input type="number" id="paciente-reconsulta-sesiones-nuevas" min="1" max="100" value="10" class="w-full sm:w-44 px-3 py-2 rounded-xl border border-amber-300 bg-white text-xs sm:text-sm font-extrabold text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500" />
+            </div>
           </div>
-        </div>
-
-        <!-- Sesiones Indicadas y Diagnóstico -->
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <div>
-            <label class="block text-xs font-bold text-slate-700 uppercase mb-1">Sesiones Indicadas</label>
-            <input type="number" id="paciente-sesiones-meta" min="1" max="100" value="10" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-clinical-500" />
-          </div>
-          <div class="sm:col-span-2">
-            <label class="block text-xs font-bold text-slate-700 uppercase mb-1">Diagnóstico / Nota Breve (Opcional)</label>
-            <input type="text" id="paciente-diagnostico" placeholder="Ej. Lumbalgia mecánica, Cervicalgia..." class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-clinical-500" />
+          <div id="reconsulta-clear-wrap" class="hidden pt-2 border-t border-amber-200/80 space-y-1.5">
+            <div id="reconsulta-estado-actual" class="text-[11px] font-bold text-amber-950"></div>
+            <label class="flex items-start gap-2 cursor-pointer select-none">
+              <input type="checkbox" id="paciente-borrar-reconsulta" class="w-4 h-4 mt-0.5 rounded text-rose-600 focus:ring-rose-500" />
+              <span class="text-xs font-bold text-rose-900">Borrar / quitar registro de reconsulta y reiniciar conteo normal</span>
+            </label>
           </div>
         </div>
 
@@ -1511,6 +1510,19 @@
     let calledQueueMap = {};
     let dischargesMap = {};
     let licensedStaffList = [];
+
+    function formatDateToISO(dateObj) {
+      const y = dateObj.getFullYear();
+      const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+      const d = String(dateObj.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    }
+
+    function getTodayISO() {
+      const now = new Date();
+      return formatDateToISO(now);
+    }
+
     let selectedDateStr = getTodayISO();
 
     function normalizeStaffName(name) {
@@ -1559,12 +1571,12 @@
       if (!inputEl) return;
       const added = addLicensedStaffMember(inputEl.value);
       if (!added) {
-        showToast('Escribe el nombre del licenciado para registrarlo.', 'error');
+        showToast('Escribe el nombre del licenciado antes de registrarlo.', 'error');
         return;
       }
       inputEl.value = '';
       renderPhysiotherapistsBreakdown();
-      showToast(`Licenciado "${added}" registrado.`, 'success');
+      showToast(`Lic. ${added} registrado correctamente.`, 'success');
     }
     window.addLicensedStaffFromPanel = addLicensedStaffFromPanel;
 
@@ -1575,10 +1587,12 @@
         'Eliminar licenciado',
         `¿Deseas quitar a "${target}" de la lista de licenciados registrados?`,
         () => {
-          licensedStaffList = licensedStaffList.filter(item => item.toLowerCase() !== target.toLowerCase());
+          licensedStaffList = licensedStaffList.filter(
+            item => normalizeStaffName(item).toLowerCase() !== target.toLowerCase()
+          );
           saveLicensedStaffToStorage();
           renderPhysiotherapistsBreakdown();
-          showToast(`Licenciado "${target}" eliminado de la lista.`, 'info');
+          showToast(`Lic. ${target} eliminado de la lista.`, 'info');
         }
       );
     }
@@ -1714,56 +1728,188 @@
       showToast(`${fullName} marcado como dado de alta.`, 'success');
       recalculateAndRenderAll();
       renderPatientsCards();
-      renderSessionBookTable();
       renderSecretariaTab();
     }
     window.dischargePatientFromReconsulta = dischargePatientFromReconsulta;
 
-    // Amplía la meta de sesiones del paciente para que continúe con el mismo tratamiento
-    function continueSameTreatmentFromReconsulta(patientId, extraSessions = 10) {
+    function getTotalAttendanceCount(patientId) {
+      let count = 0;
+      Object.values(attendanceMap).forEach(ids => {
+        if (Array.isArray(ids) && ids.includes(patientId)) {
+          count += 1;
+        }
+      });
+      return count;
+    }
+
+    function getCumulativeSessions(patientId) {
+      const patient = patients.find(p => p.id === patientId);
+      if (!patient) return 0;
+
+      const sessionDates = getPatientSessionDates(patientId);
+      const cycleStartDate = typeof patient.reconsultaCycleStartDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(patient.reconsultaCycleStartDate)
+        ? patient.reconsultaCycleStartDate
+        : null;
+
+      if (!cycleStartDate) {
+        if (typeof patient.restoredFirstBatchSessions === 'number' && !isNaN(patient.restoredFirstBatchSessions)) {
+          return patient.restoredFirstBatchSessions;
+        }
+        return sessionDates.length;
+      }
+
+      const newCycleCount = sessionDates.filter(dateKey => dateKey >= cycleStartDate).length;
+      return newCycleCount;
+    }
+
+    // Evalúa si el paciente ya completó o agotó su tanda de sesiones enlazando las fechas del Libro de Sesiones y su historial previo
+    function hasCompletedSessionCycle(patient) {
+      if (!patient || !patient.id) return false;
+      const sessionDates = getPatientSessionDates(patient.id);
+      const totalSessionsInBook = sessionDates.length;
+      const cumSessions = getCumulativeSessions(patient.id);
+      const metaSessions = patient.sesionesMeta ? Number(patient.sesionesMeta) : 10;
+
+      if (patient.forceCompletedCycle === true) return true;
+      if (cumSessions >= metaSessions) return true;
+      if (!patient.reconsultaCycleStartDate && totalSessionsInBook >= metaSessions) return true;
+      return false;
+    }
+    window.hasCompletedSessionCycle = hasCompletedSessionCycle;
+
+    // Amplía la meta de sesiones del paciente para que continúe con el mismo tratamiento y reinicie el ciclo desde la fecha indicada
+    function continueSameTreatmentFromReconsulta(patientId, extraSessions = null) {
       const idx = patients.findIndex(p => p.id === patientId);
       if (idx < 0) return;
       const patient = patients[idx];
-      const cumSessions = getCumulativeSessions(patientId);
-      const currentMeta = Number(patient.sesionesMeta) || 10;
-      const baseCount = Math.max(currentMeta, cumSessions);
-      const nextMeta = baseCount + Number(extraSessions || 10);
+      const fallbackDate = selectedDateStr || getTodayISO();
+
+      if (extraSessions === null || extraSessions === undefined) {
+        const currentMeta = Number(patient.sesionesMeta) || 10;
+        window.sameTreatmentDraftMap = window.sameTreatmentDraftMap || {};
+        window.sameTreatmentDraftMap[patientId] = {
+          sessions: window.sameTreatmentDraftMap[patientId]?.sessions ?? currentMeta,
+          reconsultaDate: window.sameTreatmentDraftMap[patientId]?.reconsultaDate ?? fallbackDate
+        };
+        renderSecretariaTab();
+        setTimeout(() => {
+          const inputEl = document.getElementById(`same-treatment-sessions-${patientId}`);
+          if (inputEl) {
+            inputEl.focus();
+            inputEl.select();
+          }
+        }, 20);
+        return;
+      }
+
+      const nextMeta = Math.max(1, Number(extraSessions) || 10);
+      const dateInputEl = document.getElementById(`same-treatment-date-${patientId}`);
+      const chosenCycleStartDate = (dateInputEl && /^\d{4}-\d{2}-\d{2}$/.test(dateInputEl.value))
+        ? dateInputEl.value
+        : fallbackDate;
+      const totalSessionsHist = getTotalAttendanceCount(patientId);
+      const oldMetaValue = Number(patient.sesionesMeta) || 10;
+      const firstBatchCompleted = Math.max(
+        totalSessionsHist,
+        oldMetaValue,
+        Number(patient.completedPreviousCycleSessions) || 0
+      );
+      const firstBatchObj = patient.firstBatchRecord && typeof patient.firstBatchRecord === 'object'
+        ? patient.firstBatchRecord
+        : {
+            completed: firstBatchCompleted,
+            meta: oldMetaValue,
+            recordedAt: chosenCycleStartDate
+          };
+
+      if (window.sameTreatmentDraftMap && typeof window.sameTreatmentDraftMap === 'object') {
+        delete window.sameTreatmentDraftMap[patientId];
+      }
 
       patients[idx] = {
         ...patient,
+        fechaRegistroInicial: patient.fechaRegistroInicial || patient.fechaIngreso || patient.createdAt || getTodayISO(),
+        firstBatchRecord: firstBatchObj,
+        completedPreviousCycleSessions: firstBatchObj.completed,
+        previousCyclesHistory: [firstBatchObj],
+        reconsultaCycleStartDate: chosenCycleStartDate,
+        reconsultaCycleBaseSessions: totalSessionsHist,
+        restoredFirstBatchSessions: null,
+        lastReconsultaDate: chosenCycleStartDate,
         sesionesMeta: nextMeta
       };
       savePatientsToStorage();
-      showToast(`${patient.nombre} ${patient.apellido} continúa con el mismo tratamiento (nueva meta: ${nextMeta} sesiones).`, 'success');
+      showToast(`${patient.nombre} ${patient.apellido} continúa con el mismo tratamiento (${nextMeta} sesiones nuevas desde ${chosenCycleStartDate}).`, 'success');
       recalculateAndRenderAll();
       renderPatientsCards();
       renderSecretariaTab();
     }
     window.continueSameTreatmentFromReconsulta = continueSameTreatmentFromReconsulta;
 
-    // Abre la tarjeta del paciente con el modo de cambio de tratamiento en reconsulta habilitado
+    function confirmSameTreatmentFromInlineBox(patientId) {
+      const sessionsEl = document.getElementById(`same-treatment-sessions-${patientId}`);
+      const rawVal = sessionsEl ? Number(sessionsEl.value) : 10;
+      const nextSessions = !isNaN(rawVal) && rawVal >= 1 ? Math.floor(rawVal) : 10;
+      continueSameTreatmentFromReconsulta(patientId, nextSessions);
+    }
+    window.confirmSameTreatmentFromInlineBox = confirmSameTreatmentFromInlineBox;
+
+    function cancelSameTreatmentInlineBox(patientId) {
+      if (window.sameTreatmentDraftMap && typeof window.sameTreatmentDraftMap === 'object') {
+        delete window.sameTreatmentDraftMap[patientId];
+      }
+      renderSecretariaTab();
+    }
+    window.cancelSameTreatmentInlineBox = cancelSameTreatmentInlineBox;
+
+    // Abre la tarjeta del paciente con el modo de cambio de tratamiento en reconsulta habilitado y prepara el nuevo ciclo de sesiones
     function openPatientForTreatmentChange(patientId) {
       const idx = patients.findIndex(p => p.id === patientId);
       if (idx < 0) return;
       const patient = patients[idx];
-      const cumSessions = getCumulativeSessions(patientId);
+      const cicloInicioFecha = selectedDateStr || getTodayISO();
+      const totalSessionsHist = getTotalAttendanceCount(patientId);
       const currentMeta = Number(patient.sesionesMeta) || 10;
-      if (cumSessions >= currentMeta) {
-        patients[idx] = {
-          ...patient,
-          sesionesMeta: Math.max(currentMeta, cumSessions) + 10
-        };
-        savePatientsToStorage();
-      }
+      const completedFirstBatch = Math.max(totalSessionsHist, currentMeta, Number(patient.completedPreviousCycleSessions) || 0);
+      const prevCyclesList = Array.isArray(patient.previousCyclesHistory) ? [...patient.previousCyclesHistory] : [];
+      const firstBatchRecord = patient.firstBatchRecord && typeof patient.firstBatchRecord === 'object'
+        ? patient.firstBatchRecord
+        : {
+            completed: completedFirstBatch,
+            meta: currentMeta,
+            recordedAt: cicloInicioFecha
+          };
+
+      patients[idx] = {
+        ...patient,
+        fechaRegistroInicial: patient.fechaRegistroInicial || patient.fechaIngreso || patient.createdAt || getTodayISO(),
+        firstBatchRecord,
+        completedPreviousCycleSessions: completedFirstBatch,
+        previousCyclesHistory: prevCyclesList,
+        reconsultaCycleStartDate: cicloInicioFecha,
+        reconsultaCycleBaseSessions: totalSessionsHist,
+        restoredFirstBatchSessions: null
+      };
+      savePatientsToStorage();
+      recalculateAndRenderAll();
+      renderPatientsCards();
+      renderSecretariaTab();
+
       openPatientModal(patientId);
       const reconsultaChk = document.getElementById('paciente-cambio-reconsulta');
       const reconsultaDate = document.getElementById('paciente-fecha-nuevo-tratamiento');
+      const reconsultaNewSessions = document.getElementById('paciente-reconsulta-sesiones-nuevas');
       if (reconsultaChk) {
         reconsultaChk.checked = true;
         toggleReconsultaDateField();
       }
-      if (reconsultaDate && !reconsultaDate.value) {
-        reconsultaDate.value = selectedDateStr || getTodayISO();
+      if (reconsultaDate) {
+        reconsultaDate.value = cicloInicioFecha;
+      }
+      if (reconsultaNewSessions) {
+        reconsultaNewSessions.value = String(currentMeta || 10);
+        reconsultaNewSessions.focus();
+        reconsultaNewSessions.select();
       }
     }
     window.openPatientForTreatmentChange = openPatientForTreatmentChange;
@@ -2301,7 +2447,16 @@
 
       const grandTotalGeneral = grandTotalF + grandTotalM;
 
-      // Helper para extraer fecha ISO de ingreso del paciente (soporta campos comunes o ID con timestamp)
+      let activePatientsCount = 0;
+      let inactivePatientsCount = 0;
+      patients.forEach(p => {
+        if (getDischargeInfo(p.id)) {
+          inactivePatientsCount += 1;
+        } else {
+          activePatientsCount += 1;
+        }
+      });
+
       const resolvePatientEntryDateISO = (p) => {
         if (!p || typeof p !== 'object') return null;
         const rawCandidate = p.fechaIngreso || p.createdAt || p.fechaRegistro || p.fechaAlta || null;
@@ -2322,10 +2477,8 @@
         return null;
       };
 
-      // Pacientes ingresados en la fecha seleccionada
       const enteredDayPatients = patients.filter(p => resolvePatientEntryDateISO(p) === reportDate);
 
-      // Pacientes dados de alta en la fecha seleccionada
       const dischargedDayPatients = patients
         .map(p => {
           const dInfo = (dischargesMap && typeof dischargesMap === 'object') ? dischargesMap[p.id] : null;
@@ -2343,25 +2496,21 @@
         })
         .filter(Boolean);
 
-      // Pacientes activos listos para pasar a reconsulta (cumplieron o superaron sus sesiones indicadas)
       const readyForReconsultaPatients = patients
         .filter(p => !getDischargeInfo(p.id))
         .map(p => {
           const cumSessions = getCumulativeSessions(p.id);
+          const totalSessions = getTotalAttendanceCount(p.id);
           const metaSessions = p.sesionesMeta ? Number(p.sesionesMeta) : 10;
+          const displaySessions = Math.max(cumSessions, totalSessions);
           return {
             patient: p,
-            cumSessions,
+            cumSessions: displaySessions,
             metaSessions,
-            isReady: cumSessions >= metaSessions
+            isReady: hasCompletedSessionCycle(p)
           };
         })
         .filter(item => item.isReady);
-
-      // Conteo general de pacientes activos e inactivos (dados de alta)
-      const inactivePatientsList = patients.filter(p => Boolean(getDischargeInfo(p.id)));
-      const inactivePatientsCount = inactivePatientsList.length;
-      const activePatientsCount = Math.max(0, patients.length - inactivePatientsCount);
 
       const renderPatientControlRows = (items, emptyMessage, showReasonBadge = false) => {
         if (!Array.isArray(items) || items.length === 0) {
@@ -2417,6 +2566,13 @@
         `
         : readyForReconsultaPatients.map(({ patient: p, cumSessions, metaSessions }) => {
             const diagText = String(p.diagnostico || '').trim() || 'Sin diagnóstico registrado';
+            const draftEntry = (window.sameTreatmentDraftMap && typeof window.sameTreatmentDraftMap === 'object')
+              ? window.sameTreatmentDraftMap[p.id]
+              : null;
+            const isEditingSameTreatment = Boolean(draftEntry);
+            const draftSessions = isEditingSameTreatment ? (draftEntry.sessions ?? metaSessions) : metaSessions;
+            const draftDate = isEditingSameTreatment ? (draftEntry.reconsultaDate ?? reportDate) : reportDate;
+
             return `
               <tr class="hover:bg-amber-50/50 transition">
                 <td class="py-2.5 px-3 border-t border-slate-200 font-bold text-slate-900 text-xs sm:text-sm">
@@ -2429,24 +2585,51 @@
                   ${escapeHtml(p.cedula || '—')}
                 </td>
                 <td class="py-2.5 px-3 border-t border-slate-200 text-slate-700 text-xs sm:text-sm">
-                  <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                    <div class="flex flex-wrap items-center gap-2">
-                      <span>${escapeHtml(diagText)}</span>
-                      <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300">
-                        ${cumSessions} / ${metaSessions} sesiones
-                      </span>
+                  <div class="flex flex-col gap-2">
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div class="flex flex-wrap items-center gap-2">
+                        <span>${escapeHtml(diagText)}</span>
+                        <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300">
+                          ${cumSessions} / ${metaSessions} sesiones
+                        </span>
+                      </div>
+                      <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+                        <button type="button" onclick="dischargePatientFromReconsulta('${escapeHtml(p.id)}')" class="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold transition shadow-2xs">
+                          Dado de alta
+                        </button>
+                        <button type="button" onclick="continueSameTreatmentFromReconsulta('${escapeHtml(p.id)}')" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold transition shadow-2xs">
+                          Continúa con el mismo tratamiento
+                        </button>
+                        <button type="button" onclick="openPatientForTreatmentChange('${escapeHtml(p.id)}')" class="px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-slate-950 text-[11px] font-extrabold transition shadow-2xs">
+                          Continúa con cambio de tratamiento
+                        </button>
+                      </div>
                     </div>
-                    <div class="flex flex-wrap items-center gap-1.5 shrink-0">
-                      <button type="button" onclick="dischargePatientFromReconsulta('${escapeHtml(p.id)}')" class="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold transition shadow-2xs">
-                        Dado de alta
-                      </button>
-                      <button type="button" onclick="continueSameTreatmentFromReconsulta('${escapeHtml(p.id)}')" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold transition shadow-2xs">
-                        Continúa con el mismo tratamiento
-                      </button>
-                      <button type="button" onclick="openPatientForTreatmentChange('${escapeHtml(p.id)}')" class="px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-slate-950 text-[11px] font-extrabold transition shadow-2xs">
-                        Continúa con cambio de tratamiento
-                      </button>
-                    </div>
+
+                    ${isEditingSameTreatment ? `
+                      <div class="p-2.5 rounded-xl bg-emerald-50/90 border border-emerald-300 flex flex-wrap items-end gap-2.5">
+                        <div>
+                          <label for="same-treatment-sessions-${escapeHtml(p.id)}" class="block text-[10px] font-extrabold uppercase tracking-wider text-emerald-950 mb-1">
+                            Sesiones nuevas (ej. 10, 15, 20)
+                          </label>
+                          <input type="number" id="same-treatment-sessions-${escapeHtml(p.id)}" min="1" max="100" value="${escapeHtml(String(draftSessions))}" onkeydown="if(event.key==='Enter'){event.preventDefault();confirmSameTreatmentFromInlineBox('${escapeHtml(p.id)}');}" class="w-28 px-2.5 py-1.5 rounded-lg border border-emerald-400 bg-white text-xs font-extrabold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600" />
+                        </div>
+                        <div>
+                          <label for="same-treatment-date-${escapeHtml(p.id)}" class="block text-[10px] font-extrabold uppercase tracking-wider text-emerald-950 mb-1">
+                            Fecha de reconsulta
+                          </label>
+                          <input type="date" id="same-treatment-date-${escapeHtml(p.id)}" value="${escapeHtml(draftDate)}" class="px-2.5 py-1.5 rounded-lg border border-emerald-400 bg-white text-xs font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600" />
+                        </div>
+                        <div class="flex items-center gap-1.5">
+                          <button type="button" onclick="confirmSameTreatmentFromInlineBox('${escapeHtml(p.id)}')" class="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold transition shadow-2xs">
+                            Iniciar ciclo
+                          </button>
+                          <button type="button" onclick="cancelSameTreatmentInlineBox('${escapeHtml(p.id)}')" class="px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 text-xs font-bold transition">
+                            Cancelar
+                          </button>
+                        </div>
+                      </div>
+                    ` : ''}
                   </div>
                 </td>
               </tr>
@@ -2846,7 +3029,6 @@
       }
     }
 
-    // Aplica actualizaciones en tiempo real desde Firestore sin disparar bucles de guardado
     window.applyRemoteState = function (collectionKey, remoteData) {
       if (!collectionKey) return;
 
@@ -3564,16 +3746,6 @@
     }
     window.renderWeeklyScheduleOverview = renderWeeklyScheduleOverview;
 
-    function getCumulativeSessions(patientId) {
-      let count = 0;
-      Object.values(attendanceMap).forEach(ids => {
-        if (Array.isArray(ids) && ids.includes(patientId)) {
-          count += 1;
-        }
-      });
-      return count;
-    }
-
     function getPatientSessionDates(patientId) {
       const dates = [];
       Object.entries(attendanceMap).forEach(([dateKey, ids]) => {
@@ -4277,7 +4449,8 @@
         const ageGroup = getAgeGroup(p.edad);
         const cumSessions = getCumulativeSessions(p.id);
         const metaSessions = p.sesionesMeta ? Number(p.sesionesMeta) : 10;
-        const needsReconsulta = cumSessions >= metaSessions;
+        const needsReconsulta = hasCompletedSessionCycle(p);
+        const completedSessionsCount = Math.max(cumSessions, metaSessions);
         const mods = getPatientModalitiesForDate(p, selectedDateStr);
         const rehabLabel = formatPatientRehabilitadorLabel(p);
         const detailsLabel = String(p.detallesTratamiento || '').trim();
@@ -4320,7 +4493,14 @@
               ${needsReconsulta ? `
                 <div class="bg-amber-50 border border-amber-300 text-amber-900 px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-2">
                   <i class="fa-solid fa-bell text-amber-600 shrink-0"></i>
-                  <span>Completó ${cumSessions}/${metaSessions} sesiones — Listo para Reconsulta</span>
+                  <span>${completedSessionsCount} sesiones terminadas · Completadas — En lista de Reconsulta</span>
+                </div>
+              ` : ''}
+
+              ${p.lastReconsultaDate ? `
+                <div class="bg-emerald-50/90 border border-emerald-300 text-emerald-950 px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-2">
+                  <i class="fa-solid fa-calendar-check text-emerald-700 shrink-0"></i>
+                  <span>Pasó a reconsulta el: ${escapeHtml(formatShortSessionDate(p.lastReconsultaDate))} (${escapeHtml(p.lastReconsultaDate)})</span>
                 </div>
               ` : ''}
 
@@ -4353,11 +4533,20 @@
                     const qty = (m === 'Electroterapia' || m === 'Magnetoterapia' || m === 'Termoterapia')
                       ? getPatientModalityQty(p, m, selectedDateStr)
                       : 1;
-                    const label = qty > 1 ? `${m} (×${qty})` : m;
-                    return `<span class="text-[11px] font-semibold px-2.5 py-0.5 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-100">${escapeHtml(label)}</span>`;
+                    const modLabel = qty > 1 ? `${m} (×${qty})` : m;
+                    return `<span class="text-xs font-bold px-2.5 py-1 rounded-lg bg-clinical-50 text-clinical-800 border border-clinical-200">${escapeHtml(modLabel)}</span>`;
                   }).join('')}
                 </div>
               </div>
+
+              ${Array.isArray(p.previousCyclesHistory) && p.previousCyclesHistory.length > 0 ? `
+                <div class="text-[11px] text-indigo-950 bg-indigo-50/90 px-3 py-2 rounded-xl border border-indigo-200/80 space-y-1">
+                  <div class="font-extrabold uppercase tracking-wider text-[10px] text-indigo-900">Tandas Anteriores Completadas</div>
+                  ${p.previousCyclesHistory.map(cy => `
+                    <div class="font-semibold">• Tanda anterior: <strong>${escapeHtml(String(cy.completed))} / ${escapeHtml(String(cy.meta))}</strong> sesiones completadas</div>
+                  `).join('')}
+                </div>
+              ` : ''}
 
               ${Array.isArray(p.historialTratamientos) && p.historialTratamientos.length > 0 ? `
                 <div class="text-[11px] text-amber-950 bg-amber-50/90 px-3 py-2 rounded-xl border border-amber-200/80 space-y-1">
@@ -4495,16 +4684,33 @@
       if (!modal || !form) return;
 
       form.reset();
-      document.getElementById('paciente-id').value = '';
-      document.getElementById('paciente-numero-tarjeta').value = '';
-      document.getElementById('paciente-sesiones-meta').value = '10';
-      document.getElementById('paciente-detalles-tratamiento').value = '';
-      document.getElementById('paciente-rehabilitador-tipo').value = '';
-      document.getElementById('paciente-rehabilitador-nombre').value = '';
+      const idEl = document.getElementById('paciente-id');
+      const cardNumEl = document.getElementById('paciente-numero-tarjeta');
+      const metaEl = document.getElementById('paciente-sesiones-meta');
+      const diagEl = document.getElementById('paciente-diagnostico');
+      const detailsEl = document.getElementById('paciente-detalles-tratamiento');
+      const rehabTipoEl = document.getElementById('paciente-rehabilitador-tipo');
+      const rehabNombreEl = document.getElementById('paciente-rehabilitador-nombre');
+
+      if (idEl) idEl.value = '';
+      if (cardNumEl) cardNumEl.value = '';
+      if (metaEl) metaEl.value = '10';
+      if (diagEl) diagEl.value = '';
+      if (detailsEl) detailsEl.value = '';
+      if (rehabTipoEl) rehabTipoEl.value = '';
+      if (rehabNombreEl) rehabNombreEl.value = '';
+
       const reconsultaChk = document.getElementById('paciente-cambio-reconsulta');
+      const clearReconsultaChk = document.getElementById('paciente-borrar-reconsulta');
       const reconsultaDate = document.getElementById('paciente-fecha-nuevo-tratamiento');
+      const reconsultaNewSessions = document.getElementById('paciente-reconsulta-sesiones-nuevas');
+      const clearReconsultaWrap = document.getElementById('reconsulta-clear-wrap');
+      const reconsultaEstadoEl = document.getElementById('reconsulta-estado-actual');
+
       if (reconsultaChk) reconsultaChk.checked = false;
+      if (clearReconsultaChk) clearReconsultaChk.checked = false;
       if (reconsultaDate) reconsultaDate.value = selectedDateStr || getTodayISO();
+      if (reconsultaNewSessions) reconsultaNewSessions.value = '10';
       toggleReconsultaDateField();
       toggleRehabilitadorNameInput();
 
@@ -4529,19 +4735,42 @@
         if (titleEl) {
           titleEl.innerHTML = '<i class="fa-solid fa-id-card"></i><span>Editar Tarjeta de Paciente</span>';
         }
-        document.getElementById('paciente-id').value = patient.id;
-        document.getElementById('paciente-numero-tarjeta').value = patient.numeroTarjeta || '';
-        document.getElementById('paciente-nombre').value = patient.nombre || '';
-        document.getElementById('paciente-apellido').value = patient.apellido || '';
-        document.getElementById('paciente-cedula').value = patient.cedula || '';
-        document.getElementById('paciente-edad').value = patient.edad !== undefined && patient.edad !== null ? patient.edad : '';
-        document.getElementById('paciente-sexo').value = patient.sexo || 'F';
-        document.getElementById('paciente-sesiones-meta').value = patient.sesionesMeta || 10;
-        document.getElementById('paciente-diagnostico').value = patient.diagnostico || '';
-        document.getElementById('paciente-detalles-tratamiento').value = patient.detallesTratamiento || '';
-        document.getElementById('paciente-rehabilitador-tipo').value = patient.rehabilitadorTipo || '';
-        document.getElementById('paciente-rehabilitador-nombre').value = patient.rehabilitadorNombre || '';
+        if (idEl) idEl.value = patient.id;
+        if (cardNumEl) cardNumEl.value = patient.numeroTarjeta || '';
+        const nombreEl = document.getElementById('paciente-nombre');
+        const apellidoEl = document.getElementById('paciente-apellido');
+        const cedulaEl = document.getElementById('paciente-cedula');
+        const edadEl = document.getElementById('paciente-edad');
+        const sexoEl = document.getElementById('paciente-sexo');
+        if (nombreEl) nombreEl.value = patient.nombre || '';
+        if (apellidoEl) apellidoEl.value = patient.apellido || '';
+        if (cedulaEl) cedulaEl.value = patient.cedula || '';
+        if (edadEl) edadEl.value = patient.edad !== undefined && patient.edad !== null ? patient.edad : '';
+        if (sexoEl) sexoEl.value = patient.sexo || 'F';
+        if (metaEl) metaEl.value = patient.sesionesMeta || 10;
+        if (diagEl) diagEl.value = patient.diagnostico || '';
+        if (detailsEl) detailsEl.value = patient.detallesTratamiento || '';
+        if (rehabTipoEl) rehabTipoEl.value = patient.rehabilitadorTipo || '';
+        if (rehabNombreEl) rehabNombreEl.value = patient.rehabilitadorNombre || '';
         toggleRehabilitadorNameInput();
+
+        const hasReconsultaData = Boolean(
+          patient.lastReconsultaDate ||
+          patient.reconsultaCycleStartDate ||
+          (Array.isArray(patient.historialTratamientos) && patient.historialTratamientos.length > 0)
+        );
+        if (clearReconsultaWrap) {
+          clearReconsultaWrap.classList.toggle('hidden', !hasReconsultaData);
+        }
+        if (reconsultaEstadoEl && hasReconsultaData) {
+          const infoParts = [];
+          if (patient.lastReconsultaDate) infoParts.push(`Reconsulta: ${patient.lastReconsultaDate}`);
+          if (patient.reconsultaCycleStartDate) infoParts.push(`Ciclo desde: ${patient.reconsultaCycleStartDate}`);
+          if (Array.isArray(patient.historialTratamientos) && patient.historialTratamientos.length > 0) {
+            infoParts.push(`${patient.historialTratamientos.length} cambio(s) por fecha`);
+          }
+          reconsultaEstadoEl.textContent = `Registro actual: ${infoParts.join(' · ')}`;
+        }
 
         const assignedDays = Array.isArray(patient.diasSemana) ? patient.diasSemana : [];
         dayCheckboxes.forEach(dcb => {
@@ -4560,14 +4789,18 @@
             }
           }
         });
-      } else if (titleEl) {
-        titleEl.innerHTML = '<i class="fa-solid fa-id-card"></i><span>Nueva Tarjeta de Paciente</span>';
+      } else {
+        if (clearReconsultaWrap) clearReconsultaWrap.classList.add('hidden');
+        if (titleEl) {
+          titleEl.innerHTML = '<i class="fa-solid fa-id-card"></i><span>Nueva Tarjeta de Paciente</span>';
+        }
       }
 
       updateModalAgeBadge();
       modal.classList.remove('hidden');
       modal.classList.add('flex');
-      document.getElementById('paciente-nombre').focus();
+      const focusNameEl = document.getElementById('paciente-nombre');
+      if (focusNameEl) focusNameEl.focus();
     }
     window.openPatientModal = openPatientModal;
 
@@ -4583,19 +4816,20 @@
       event.preventDefault();
 
       try {
-        const idInput = document.getElementById('paciente-id').value.trim();
-        const numeroTarjeta = document.getElementById('paciente-numero-tarjeta').value.trim();
-        const nombre = document.getElementById('paciente-nombre').value.trim();
-        const apellido = document.getElementById('paciente-apellido').value.trim();
-        const cedula = document.getElementById('paciente-cedula').value.trim();
-        const edadNum = Number(document.getElementById('paciente-edad').value);
-        const sexo = document.getElementById('paciente-sexo').value;
-        const sesionesMeta = Number(document.getElementById('paciente-sesiones-meta').value) || 10;
-        const diagnostico = document.getElementById('paciente-diagnostico').value.trim();
-        const detallesTratamiento = document.getElementById('paciente-detalles-tratamiento').value.trim();
-        const rehabilitadorTipo = document.getElementById('paciente-rehabilitador-tipo').value.trim();
+        const idInput = (document.getElementById('paciente-id')?.value || '').trim();
+        const numeroTarjeta = (document.getElementById('paciente-numero-tarjeta')?.value || '').trim();
+        const nombre = (document.getElementById('paciente-nombre')?.value || '').trim();
+        const apellido = (document.getElementById('paciente-apellido')?.value || '').trim();
+        const cedula = (document.getElementById('paciente-cedula')?.value || '').trim();
+        const edadNum = Number(document.getElementById('paciente-edad')?.value);
+        const sexo = document.getElementById('paciente-sexo')?.value || 'F';
+        const rawMetaInput = Number(document.getElementById('paciente-sesiones-meta')?.value);
+        const reconsultaNewSessionsVal = Number(document.getElementById('paciente-reconsulta-sesiones-nuevas')?.value);
+        const diagnostico = (document.getElementById('paciente-diagnostico')?.value || '').trim();
+        const detallesTratamiento = (document.getElementById('paciente-detalles-tratamiento')?.value || '').trim();
+        const rehabilitadorTipo = (document.getElementById('paciente-rehabilitador-tipo')?.value || '').trim();
         let rehabilitadorNombre = (rehabilitadorTipo === 'Licenciado' || rehabilitadorTipo === 'Pasante')
-          ? normalizeStaffName(document.getElementById('paciente-rehabilitador-nombre').value)
+          ? normalizeStaffName(document.getElementById('paciente-rehabilitador-nombre')?.value)
           : '';
 
         if (rehabilitadorTipo === 'Licenciado' && rehabilitadorNombre) {
@@ -4638,23 +4872,52 @@
           const idx = patients.findIndex(p => p.id === idInput);
           if (idx >= 0) {
             const existingPatient = patients[idx];
-            const isReconsultaChange = Boolean(document.getElementById('paciente-cambio-reconsulta')?.checked);
+            const shouldClearReconsulta = Boolean(document.getElementById('paciente-borrar-reconsulta')?.checked);
+            const isReconsultaChange = !shouldClearReconsulta && Boolean(document.getElementById('paciente-cambio-reconsulta')?.checked);
             const effectiveFromDate = document.getElementById('paciente-fecha-nuevo-tratamiento')?.value || selectedDateStr || getTodayISO();
-
+            const initialRegistrationDate = existingPatient.fechaRegistroInicial || existingPatient.fechaIngreso || existingPatient.createdAt || getTodayISO();
+            const sessionDates = getPatientSessionDates(existingPatient.id);
+            const oldMetaValue = Number(existingPatient.sesionesMeta) || 10;
+            const sesionesMeta = isReconsultaChange && !isNaN(reconsultaNewSessionsVal) && reconsultaNewSessionsVal >= 1
+              ? Math.floor(reconsultaNewSessionsVal)
+              : (!isNaN(rawMetaInput) && rawMetaInput >= 1 ? Math.floor(rawMetaInput) : oldMetaValue);
+            let updatedPreviousCyclesHistory = shouldClearReconsulta
+              ? []
+              : (Array.isArray(existingPatient.previousCyclesHistory) ? [...existingPatient.previousCyclesHistory] : []);
             let updatedModalidades = selectedModalidades;
             let updatedModalidadesCantidad = modalidadesCantidad;
-            let updatedHistorial = Array.isArray(existingPatient.historialTratamientos)
-              ? [...existingPatient.historialTratamientos]
-              : [];
+            let updatedHistorial = shouldClearReconsulta
+              ? []
+              : (Array.isArray(existingPatient.historialTratamientos)
+                ? [...existingPatient.historialTratamientos]
+                : []);
+
+            let firstBatchObj = existingPatient.firstBatchRecord && typeof existingPatient.firstBatchRecord === 'object'
+              ? { ...existingPatient.firstBatchRecord }
+              : null;
 
             if (isReconsultaChange && /^\d{4}-\d{2}-\d{2}$/.test(effectiveFromDate)) {
+              const firstBatchCompleted = Math.max(
+                sessionDates.length,
+                oldMetaValue,
+                Number(existingPatient.completedPreviousCycleSessions) || 0
+              );
+              if (!firstBatchObj) {
+                firstBatchObj = {
+                  completed: firstBatchCompleted,
+                  meta: oldMetaValue,
+                  recordedAt: effectiveFromDate
+                };
+              }
+              updatedPreviousCyclesHistory = [firstBatchObj];
+
               const previousBeforeChange = resolvePatientForDate(existingPatient, addDaysToISO(effectiveFromDate, -1));
               const prevMods = Array.isArray(previousBeforeChange?.modalidades) ? previousBeforeChange.modalidades : [];
               const prevQtys = previousBeforeChange?.modalidadesCantidad && typeof previousBeforeChange.modalidadesCantidad === 'object'
                 ? { ...previousBeforeChange.modalidadesCantidad }
                 : {};
 
-              const anchorDate = existingPatient.fechaIngreso || existingPatient.createdAt || '1900-01-01';
+              const anchorDate = initialRegistrationDate;
               const anchorISO = String(anchorDate).slice(0, 10);
               if (updatedHistorial.length === 0 && prevMods.length > 0 && anchorISO < effectiveFromDate) {
                 updatedHistorial.push({
@@ -4676,19 +4939,44 @@
                 { ...existingPatient, historialTratamientos: updatedHistorial },
                 selectedDateStr
               );
-              updatedModalidades = resolvedForSelectedDate.modalidades;
-              updatedModalidadesCantidad = resolvedForSelectedDate.modalidadesCantidad;
-            } else if (updatedHistorial.length > 0) {
-              const latestIdx = updatedHistorial.length - 1;
-              updatedHistorial[latestIdx] = {
-                ...updatedHistorial[latestIdx],
-                modalidades: [...selectedModalidades],
-                modalidadesCantidad: { ...modalidadesCantidad }
-              };
+              updatedModalidades = Array.isArray(resolvedForSelectedDate?.modalidades)
+                ? resolvedForSelectedDate.modalidades
+                : selectedModalidades;
+              updatedModalidadesCantidad = resolvedForSelectedDate?.modalidadesCantidad && typeof resolvedForSelectedDate.modalidadesCantidad === 'object'
+                ? resolvedForSelectedDate.modalidadesCantidad
+                : modalidadesCantidad;
             }
+
+            const totalSessionsEver = sessionDates.length;
+            const restoredFirstCompleted = shouldClearReconsulta
+              ? (firstBatchObj ? Number(firstBatchObj.completed) : Math.max(totalSessionsEver, Number(existingPatient.completedPreviousCycleSessions) || 0))
+              : null;
+            const restoredFirstMeta = shouldClearReconsulta
+              ? (firstBatchObj ? Number(firstBatchObj.meta) : oldMetaValue)
+              : sesionesMeta;
+
+            const newCycleStart = shouldClearReconsulta
+              ? null
+              : (isReconsultaChange && /^\d{4}-\d{2}-\d{2}$/.test(effectiveFromDate)
+                ? effectiveFromDate
+                : (existingPatient.reconsultaCycleStartDate || null));
+            const newCycleBase = shouldClearReconsulta
+              ? null
+              : (isReconsultaChange && /^\d{4}-\d{2}-\d{2}$/.test(effectiveFromDate)
+                ? totalSessionsEver
+                : existingPatient.reconsultaCycleBaseSessions);
+            const nextLastReconsultaDate = shouldClearReconsulta
+              ? null
+              : (isReconsultaChange && /^\d{4}-\d{2}-\d{2}$/.test(effectiveFromDate)
+                ? effectiveFromDate
+                : (existingPatient.lastReconsultaDate || null));
+            const nextCompletedPreviousCycle = shouldClearReconsulta
+              ? restoredFirstCompleted
+              : (firstBatchObj ? Number(firstBatchObj.completed) : (existingPatient.completedPreviousCycleSessions || 0));
 
             patients[idx] = {
               ...existingPatient,
+              fechaRegistroInicial: initialRegistrationDate,
               numeroTarjeta,
               nombre,
               apellido,
@@ -4699,23 +4987,40 @@
               modalidades: updatedModalidades,
               modalidadesCantidad: updatedModalidadesCantidad,
               historialTratamientos: updatedHistorial,
-              sesionesMeta,
+              lastReconsultaDate: nextLastReconsultaDate,
+              reconsultaCycleStartDate: newCycleStart,
+              reconsultaCycleBaseSessions: newCycleBase,
+              firstBatchRecord: shouldClearReconsulta ? null : firstBatchObj,
+              restoredFirstBatchSessions: shouldClearReconsulta ? restoredFirstCompleted : null,
+              completedPreviousCycleSessions: nextCompletedPreviousCycle,
+              previousCyclesHistory: updatedPreviousCyclesHistory,
+              forceCompletedCycle: shouldClearReconsulta ? true : false,
+              sesionesMeta: restoredFirstMeta,
               diagnostico,
               detallesTratamiento,
               rehabilitadorTipo,
               rehabilitadorNombre
             };
+            savePatientsToStorage();
+            recalculateAndRenderAll();
+            renderPatientsCards();
+            renderSecretariaTab();
             showToast(
-              isReconsultaChange
-                ? `Tratamiento actualizado desde ${effectiveFromDate} para ${nombre} ${apellido} (días anteriores conservados).`
-                : `Tarjeta actualizada: ${nombre} ${apellido}.`,
+              shouldClearReconsulta
+                ? `Reconsulta eliminada para ${nombre} ${apellido}: vuelve a ${restoredFirstCompleted} / ${restoredFirstMeta} sesiones en la lista de reconsulta.`
+                : (isReconsultaChange
+                  ? `Tratamiento actualizado desde ${effectiveFromDate} para ${nombre} ${apellido} (2.ª tanda de ${sesionesMeta} sesiones iniciada).`
+                  : `Tarjeta actualizada: ${nombre} ${apellido}.`),
               'success'
             );
           }
         } else {
+          const initialDate = selectedDateStr || getTodayISO();
           const newPatient = {
-            id: `pac-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
-            fechaIngreso: getTodayISO(),
+            id: `pac-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            fechaRegistroInicial: initialDate,
+            fechaIngreso: initialDate,
+            createdAt: new Date().toISOString(),
             numeroTarjeta,
             nombre,
             apellido,
@@ -4726,138 +5031,52 @@
             modalidades: selectedModalidades,
             modalidadesCantidad,
             historialTratamientos: [],
-            sesionesMeta,
+            lastReconsultaDate: null,
+            reconsultaCycleStartDate: null,
+            reconsultaCycleBaseSessions: null,
+            firstBatchRecord: null,
+            restoredFirstBatchSessions: null,
+            completedPreviousCycleSessions: 0,
+            previousCyclesHistory: [],
+            forceCompletedCycle: false,
+            sesionesMeta: !isNaN(rawMetaInput) && rawMetaInput >= 1 ? Math.floor(rawMetaInput) : 10,
             diagnostico,
             detallesTratamiento,
             rehabilitadorTipo,
             rehabilitadorNombre
           };
-          patients.unshift(newPatient);
-          showToast(`Nuevo paciente registrado: ${nombre} ${apellido}.`, 'success');
+          patients.push(newPatient);
+          savePatientsToStorage();
+          recalculateAndRenderAll();
+          renderPatientsCards();
+          renderSecretariaTab();
+          showToast(`Tarjeta registrada: ${nombre} ${apellido}.`, 'success');
         }
 
-        savePatientsToStorage();
         closePatientModal();
-        recalculateAndRenderAll();
-        renderPatientsCards();
-        renderSessionBookTable();
       } catch (err) {
-        console.error('Error al guardar paciente:', err);
-        showToast('Ocurrió un error al guardar el paciente.', 'error');
+        console.error('Error al guardar tarjeta del paciente:', err);
+        showToast('Ocurrió un error al guardar la tarjeta.', 'error');
       }
     }
     window.savePatient = savePatient;
 
-    let pendingConfirmAction = null;
-    let pendingConfirmRequiresPin = false;
-    let pendingConfirmRequiresSeal = false;
-    const LIC_GABRIEL_SEAL_CODE = '6911';
-
-    function openConfirmModal(title, message, onConfirm, options = {}) {
-      const modal = document.getElementById('modal-confirm');
-      const titleEl = document.getElementById('confirm-title');
-      const msgEl = document.getElementById('confirm-message');
-      const okBtn = document.getElementById('confirm-btn-ok');
-      const pinBox = document.getElementById('confirm-pin-box');
-      const pinInput = document.getElementById('confirm-pin-input');
-      const sealWrapper = document.getElementById('confirm-seal-wrapper');
-      const sealInput = document.getElementById('confirm-seal-input');
-      const pinError = document.getElementById('confirm-pin-error');
-      if (!modal || !okBtn) return;
-
-      if (titleEl) titleEl.textContent = title;
-      if (msgEl) msgEl.textContent = message;
-      pendingConfirmAction = onConfirm;
-      pendingConfirmRequiresPin = Boolean(options.requirePin);
-      pendingConfirmRequiresSeal = Boolean(options.requireSeal);
-
-      if (pinBox && pinInput && sealInput && pinError) {
-        pinError.classList.add('hidden');
-        pinError.textContent = '';
-        pinInput.value = '';
-        sealInput.value = '';
-        if (pendingConfirmRequiresPin) {
-          pinBox.classList.remove('hidden');
-        } else {
-          pinBox.classList.add('hidden');
-        }
-        if (sealWrapper) {
-          sealWrapper.classList.toggle('hidden', !pendingConfirmRequiresSeal);
-        }
-      }
-
-      okBtn.onclick = () => {
-        if (pendingConfirmRequiresPin) {
-          const enteredPin = pinInput ? pinInput.value.trim() : '';
-          const enteredSeal = sealInput ? sealInput.value.trim() : '';
-          const expectedPin = typeof window.DEFAULT_ROOM_PIN === 'string'
-            ? window.DEFAULT_ROOM_PIN
-            : 'SRISimonBolivar26112026';
-          const pinOk = enteredPin === expectedPin;
-          const sealOk = !pendingConfirmRequiresSeal || enteredSeal === LIC_GABRIEL_SEAL_CODE;
-
-          if (!pinOk || !sealOk) {
-            if (pinError) {
-              pinError.textContent = pendingConfirmRequiresSeal
-                ? 'Contraseña o código de sello incorrecto. Acción cancelada.'
-                : 'Contraseña de la sala incorrecta. Acción cancelada.';
-              pinError.classList.remove('hidden');
-            }
-            if (!pinOk && pinInput) {
-              pinInput.focus();
-            } else if (sealInput) {
-              sealInput.focus();
-            }
-            return;
-          }
-        }
-        const fn = pendingConfirmAction;
-        closeConfirmModal();
-        if (typeof fn === 'function') fn();
-      };
-
-      modal.classList.remove('hidden');
-      modal.classList.add('flex');
-
-      if (pendingConfirmRequiresPin && pinInput) {
-        setTimeout(() => pinInput.focus(), 50);
-      }
-    }
-
-    function closeConfirmModal() {
-      const modal = document.getElementById('modal-confirm');
-      const pinBox = document.getElementById('confirm-pin-box');
-      const pinInput = document.getElementById('confirm-pin-input');
-      const sealInput = document.getElementById('confirm-seal-input');
-      const pinError = document.getElementById('confirm-pin-error');
-      pendingConfirmAction = null;
-      pendingConfirmRequiresPin = false;
-      pendingConfirmRequiresSeal = false;
-      if (pinInput) pinInput.value = '';
-      if (sealInput) sealInput.value = '';
-      if (pinError) {
-        pinError.textContent = '';
-        pinError.classList.add('hidden');
-      }
-      if (pinBox) pinBox.classList.add('hidden');
-      if (!modal) return;
-      modal.classList.add('hidden');
-      modal.classList.remove('flex');
-    }
-    window.closeConfirmModal = closeConfirmModal;
-
     function deletePatient(patientId) {
       const patient = patients.find(p => p.id === patientId);
-      const nameLabel = patient ? `${patient.nombre} ${patient.apellido}` : 'este paciente';
-
+      const fullName = patient ? `${patient.nombre} ${patient.apellido}` : 'este paciente';
       openConfirmModal(
         'Eliminar tarjeta de paciente',
-        `¿Deseas eliminar permanentemente la tarjeta de ${nameLabel} y su historial de asistencia? Ingresa la contraseña de la sala para confirmar.`,
+        `¿Seguro que deseas eliminar a ${fullName}? También se quitará de la asistencia del día seleccionado.`,
         () => {
           patients = patients.filter(p => p.id !== patientId);
           Object.keys(attendanceMap).forEach(dateKey => {
             if (Array.isArray(attendanceMap[dateKey])) {
               attendanceMap[dateKey] = attendanceMap[dateKey].filter(id => id !== patientId);
+            }
+          });
+          Object.keys(physiatristMap).forEach(dateKey => {
+            if (physiatristMap[dateKey] && typeof physiatristMap[dateKey] === 'object') {
+              delete physiatristMap[dateKey][patientId];
             }
           });
           Object.keys(calledQueueMap).forEach(dateKey => {
@@ -4870,14 +5089,15 @@
           }
           savePatientsToStorage();
           saveAttendanceToStorage();
+          savePhysiatristToStorage();
           saveCalledQueueToStorage();
           saveDischargesToStorage();
           recalculateAndRenderAll();
           renderPatientsCards();
           renderSessionBookTable();
-          showToast(`Tarjeta de ${nameLabel} eliminada.`, 'info');
-        },
-        { requirePin: true, requireSeal: false }
+          renderSecretariaTab();
+          showToast(`Tarjeta eliminada: ${fullName}.`, 'info');
+        }
       );
     }
     window.deletePatient = deletePatient;
@@ -4885,7 +5105,7 @@
     function confirmClearDemoData() {
       openConfirmModal(
         'Limpiar todos los datos',
-        'Esta acción borrará todas las tarjetas de pacientes y registros de asistencia. Escribe la contraseña de la sala y el código de sello para confirmar.',
+        'Esta acción eliminará todos los pacientes, asistencias, llamados, altas y el historial guardado en este dispositivo. ¿Deseas continuar?',
         () => {
           patients = [];
           attendanceMap = {};
@@ -4900,67 +5120,86 @@
           recalculateAndRenderAll();
           renderPatientsCards();
           renderSessionBookTable();
-          renderHistorialTable();
-          showToast('Todos los datos fueron limpiados.', 'info');
-        },
-        { requirePin: true, requireSeal: true }
+          renderSecretariaTab();
+          showToast('Todos los registros fueron limpiados.', 'info');
+        }
       );
     }
     window.confirmClearDemoData = confirmClearDemoData;
 
+    let pendingConfirmCallback = null;
+
+    function openConfirmModal(title, message, onConfirm) {
+      const modal = document.getElementById('modal-confirm');
+      const titleEl = document.getElementById('confirm-title');
+      const msgEl = document.getElementById('confirm-message');
+      const okBtn = document.getElementById('confirm-btn-ok');
+      if (!modal || !titleEl || !msgEl || !okBtn) return;
+
+      titleEl.textContent = title;
+      msgEl.textContent = message;
+      pendingConfirmCallback = onConfirm;
+
+      okBtn.onclick = function () {
+        const cb = pendingConfirmCallback;
+        closeConfirmModal();
+        if (typeof cb === 'function') cb();
+      };
+
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeConfirmModal() {
+      const modal = document.getElementById('modal-confirm');
+      if (!modal) return;
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+      pendingConfirmCallback = null;
+    }
+    window.closeConfirmModal = closeConfirmModal;
+
     function copyWhatsAppReport() {
       const stats = calculateStatsForDate(selectedDateStr);
+      const attendedIds = Array.isArray(attendanceMap[selectedDateStr]) ? attendanceMap[selectedDateStr] : [];
+      const attendedList = patients.filter(p => attendedIds.includes(p.id));
       const isPhysDay = isPhysiatristDay(selectedDateStr);
-      const ageLines = AGE_GROUPS.map(g => {
-        const sx = stats.ageSexCounts[g.id] || {
-          M: 0,
-          F: 0,
-          gymPatientsM: 0,
-          gymPatientsF: 0,
-          gymTreatmentsM: 0,
-          gymTreatmentsF: 0,
-          gymTreatments: 0,
-          deptoElectroPatientsM: 0,
-          deptoElectroPatientsF: 0,
-          deptoElectroM: 0,
-          deptoElectroF: 0,
-          deptoElectroTreatments: 0
-        };
-        const totalGymPac = (sx.gymPatientsM || 0) + (sx.gymPatientsF || 0);
-        const totalElectroPac = (sx.deptoElectroPatientsM || 0) + (sx.deptoElectroPatientsF || 0);
-        return `• ${g.label}: M: ${sx.M} | F: ${sx.F} (Total: ${sx.M + sx.F}) — Depto. Gym: ${totalGymPac} pac. / ${formatDecimal(sx.gymTreatments)} tr. [M: ${sx.gymPatientsM || 0}p/${formatDecimal(sx.gymTreatmentsM)}t | F: ${sx.gymPatientsF || 0}p/${formatDecimal(sx.gymTreatmentsF)}t] | Depto. Electro: ${totalElectroPac} pac. / ${sx.deptoElectroTreatments} tr. [M: ${sx.deptoElectroPatientsM || 0}p/${sx.deptoElectroM}t | F: ${sx.deptoElectroPatientsF || 0}p/${sx.deptoElectroF}t]`;
-      }).join('\n');
 
-      const reportText = [
+      const ageLines = AGE_GROUPS.map(g => {
+        const s = stats.ageSexCounts[g.id] || { M: 0, F: 0, gymTreatments: 0, deptoElectroTreatments: 0 };
+        return `• ${g.label}: ${s.M + s.F} (M: ${s.M}, F: ${s.F}) · Gym: ${formatDecimal(s.gymTreatments)} · Dpto. Electro: ${s.deptoElectroTreatments}`;
+      });
+
+      const lines = [
         `*REPORTE DIARIO - SRI SIMÓN BOLÍVAR*`,
-        `📅 Fecha: ${formatSpanishDate(selectedDateStr)} (${selectedDateStr})${isPhysDay ? ' [Martes/Jueves - Fisiatra]' : ''}`,
+        `📅 Fecha: ${formatSpanishDate(selectedDateStr)} (${selectedDateStr})`,
+        `👥 *Pacientes atendidos:* ${stats.totalPatients} (M: ${stats.mascCount} / F: ${stats.femCount})`,
         ``,
-        `👥 *Total Pacientes Atendidos:* ${stats.totalPatients}`,
-        `⚧ *Total por Sexo:* Masculino (M): ${stats.mascCount} | Femenino (F): ${stats.femCount}`,
+        `*POR ÁREAS:*`,
+        `• *Fisioterapia:* ${stats.fisioterapiaPatients} pac. · ${formatDecimal(stats.fisioterapiaTotalTratamientos)} tr. (Electro: ${stats.electroPatients}, Magneto: ${stats.magnetoPatients}, Termo: ${stats.termoPatients}, Gym: ${stats.gimnasioPatients} pac. / ${formatDecimal(stats.gimnasioTreatments)} tr.)`,
+        `• *Depto. Electroterapia:* ${stats.deptoElectroPatients} pac. · ${stats.deptoElectroTreatments} tr. (${stats.electroPatients} corr. + ${stats.magnetoPatients} mag.)`,
+        `• *Terapia Ocupacional:* ${stats.ocupacionalPatients} pac. (M: ${stats.ocupacionalPatientsM} / F: ${stats.ocupacionalPatientsF})`,
+        `• *MNT:* ${stats.mntPatients} pac.`,
+        `• *Podología / Foniatría / Ozono:* ${stats.podologiaPatients} / ${stats.foniatriaPatients} / ${stats.ozonoterapiaPatients}`,
+        `• *Fisiatra (Consulta / Reconsulta)${isPhysDay ? ' [M/J]' : ''}:* ${stats.consultaFisiatraPatients} / ${stats.reconsultaFisiatraPatients}`,
         ``,
-        `📊 *Rangos de Edad por Sexo (M / F), Depto. Gimnasio y Depto. Electroterapia:*`,
-        ageLines,
-        ``,
-        `🩺 *ÁREA DE FISIOTERAPIA (Aparte):* ${stats.fisioterapiaPatients} pacientes · ${formatDecimal(stats.fisioterapiaTotalTratamientos)} tratamientos`,
-        `  - Electroterapia (Corriente): ${stats.electroPatients}`,
-        `  - Magnetoterapia (Magneto): ${stats.magnetoPatients}`,
-        `  - Termoterapia: ${stats.termoPatients}`,
-        `  - Gimnasio: ${stats.gimnasioPatients} pacientes (${formatDecimal(stats.gimnasioTreatments)} tratamientos x6)`,
-        `  - MNT: ${stats.mntPatients}`,
-        ``,
-        `⚡ *DEPARTAMENTO DE ELECTROTERAPIA (Aparte):* ${stats.deptoElectroPatients} pacientes · ${stats.deptoElectroTreatments} tratamientos (${stats.electroPatients} corr. + ${stats.magnetoPatients} mag.)`,
-        ``,
-        `🧩 *TERAPIA OCUPACIONAL (Aparte):* ${stats.ocupacionalPatients} pacientes (Masculino M: ${stats.ocupacionalPatientsM} | Femenino F: ${stats.ocupacionalPatientsF})`,
-        ``,
-        `🦶🗣️🫧🩺 *PODOLOGÍA, FONIATRÍA, OZONOTERAPIA Y FISIATRÍA (Aparte):* ${stats.especialidadesTotal} atenciones`,
-        `  - Podología: ${stats.podologiaPatients}`,
-        `  - Foniatría: ${stats.foniatriaPatients}`,
-        `  - Ozonoterapia: ${stats.ozonoterapiaPatients}`,
-        `  - Fisiatría: Consulta: ${stats.consultaFisiatraPatients} | Reconsulta: ${stats.reconsultaFisiatraPatients}`
-      ].join('\n');
+        `*RANGOS DE EDAD:*`,
+        ...ageLines
+      ];
+
+      if (attendedList.length > 0) {
+        lines.push(``, `*LISTADO DE PACIENTES:*`);
+        attendedList.forEach((p, idx) => {
+          const physTag = getPhysiatristVisitType(selectedDateStr, p.id);
+          const physSuffix = physTag === 'consulta' ? ' [Consulta Fisiatra]' : (physTag === 'reconsulta' ? ' [Reconsulta Fisiatra]' : '');
+          lines.push(`${idx + 1}. ${p.nombre} ${p.apellido} (C.I. ${p.cedula}, ${p.edad}a, ${p.sexo}) - ${formatPatientModalidadesLabel(p, selectedDateStr)}${physSuffix}`);
+        });
+      }
+
+      const text = lines.join('\n');
 
       const tempTextarea = document.createElement('textarea');
-      tempTextarea.value = reportText;
+      tempTextarea.value = text;
       tempTextarea.setAttribute('readonly', '');
       tempTextarea.style.position = 'absolute';
       tempTextarea.style.left = '-9999px';
@@ -4969,7 +5208,7 @@
 
       try {
         document.execCommand('copy');
-        showToast('Reporte copiado al portapapeles listo para WhatsApp.', 'success');
+        showToast('Reporte de WhatsApp copiado al portapapeles.', 'success');
       } catch (err) {
         showToast('No se pudo copiar el reporte automáticamente.', 'error');
       } finally {
@@ -4980,67 +5219,60 @@
 
     function exportDayCSV() {
       const stats = calculateStatsForDate(selectedDateStr);
-      const ageSexHeaders = AGE_GROUPS.flatMap(g => [`${g.label} (M)`, `${g.label} (F)`]);
-      const headers = [
-        'Fecha',
-        'Total Pacientes',
-        'Masculino (M)',
-        'Femenino (F)',
-        'Fisioterapia Pacientes',
-        'Fisioterapia Tratamientos',
-        'Depto Electroterapia Pacientes',
-        'Depto Electroterapia Tratamientos (Corr+Mag)',
-        'Electroterapia',
-        'Magnetoterapia',
-        'Termoterapia',
-        'Gimnasio Pacientes',
-        'Gimnasio Tratamientos (x6)',
-        'MNT',
-        'Terapia Ocupacional Total',
-        'Terapia Ocupacional (M)',
-        'Terapia Ocupacional (F)',
-        'Podología',
-        'Foniatría',
-        'Ozonoterapia',
-        'Consulta Fisiatra',
-        'Reconsulta Fisiatra',
-        ...ageSexHeaders
+      const attendedIds = Array.isArray(attendanceMap[selectedDateStr]) ? attendanceMap[selectedDateStr] : [];
+      const attendedList = patients.filter(p => attendedIds.includes(p.id));
+
+      const rows = [
+        ['Fecha', 'Total Pacientes', 'Fisioterapia Pac.', 'Fisioterapia Tr.', 'Electroterapia', 'Magnetoterapia', 'Termoterapia', 'Depto Electro Pac.', 'Depto Electro Tr.', 'Gimnasio Pac.', 'Gimnasio Tr.', 'Terapia Ocupacional', 'Ocupacional M', 'Ocupacional F', 'MNT', 'Podología', 'Foniatría', 'Ozonoterapia', 'Fisiatra Consulta', 'Fisiatra Reconsulta', 'Masculino', 'Femenino'],
+        [
+          selectedDateStr,
+          stats.totalPatients,
+          stats.fisioterapiaPatients,
+          formatDecimal(stats.fisioterapiaTotalTratamientos),
+          stats.electroPatients,
+          stats.magnetoPatients,
+          stats.termoPatients,
+          stats.deptoElectroPatients,
+          stats.deptoElectroTreatments,
+          stats.gimnasioPatients,
+          formatDecimal(stats.gimnasioTreatments),
+          stats.ocupacionalPatients,
+          stats.ocupacionalPatientsM,
+          stats.ocupacionalPatientsF,
+          stats.mntPatients,
+          stats.podologiaPatients,
+          stats.foniatriaPatients,
+          stats.ozonoterapiaPatients,
+          stats.consultaFisiatraPatients,
+          stats.reconsultaFisiatraPatients,
+          stats.mascCount,
+          stats.femCount
+        ],
+        [],
+        ['Rango de Edad', 'Total', 'Masculino (M)', 'Femenino (F)', 'Gym Tr.', 'Depto Electro Tr.'],
+        ...AGE_GROUPS.map(g => {
+          const s = stats.ageSexCounts[g.id] || { M: 0, F: 0, gymTreatments: 0, deptoElectroTreatments: 0 };
+          return [g.label, s.M + s.F, s.M, s.F, formatDecimal(s.gymTreatments), s.deptoElectroTreatments];
+        }),
+        [],
+        ['N° Tarjeta', 'Nombre', 'Apellido', 'Cédula', 'Edad', 'Rango Etario', 'Sexo', 'Fisiatra Día', 'Modalidades', 'Diagnóstico'],
+        ...attendedList.map(p => [
+          p.numeroTarjeta || '',
+          p.nombre,
+          p.apellido,
+          p.cedula,
+          p.edad,
+          getAgeGroup(p.edad).label,
+          p.sexo,
+          getPhysiatristVisitType(selectedDateStr, p.id) || '',
+          formatPatientModalidadesLabel(p, selectedDateStr),
+          p.diagnostico || ''
+        ])
       ];
 
-      const ageSexRow = AGE_GROUPS.flatMap(g => {
-        const sx = stats.ageSexCounts[g.id] || { M: 0, F: 0 };
-        return [sx.M, sx.F];
-      });
-
-      const row = [
-        selectedDateStr,
-        stats.totalPatients,
-        stats.mascCount,
-        stats.femCount,
-        stats.fisioterapiaPatients,
-        formatDecimal(stats.fisioterapiaTotalTratamientos),
-        stats.deptoElectroPatients,
-        stats.deptoElectroTreatments,
-        stats.electroPatients,
-        stats.magnetoPatients,
-        stats.termoPatients,
-        stats.gimnasioPatients,
-        formatDecimal(stats.gimnasioTreatments),
-        stats.mntPatients,
-        stats.ocupacionalPatients,
-        stats.ocupacionalPatientsM,
-        stats.ocupacionalPatientsF,
-        stats.podologiaPatients,
-        stats.foniatriaPatients,
-        stats.ozonoterapiaPatients,
-        stats.consultaFisiatraPatients,
-        stats.reconsultaFisiatraPatients,
-        ...ageSexRow
-      ];
-
-      const csvContent = [headers.join(';'), row.join(';')].join('\n');
-      downloadFile('\uFEFF' + csvContent, `Reporte_SRI_${selectedDateStr}.csv`, 'text/csv;charset=utf-8;');
-      showToast('Archivo CSV del día descargado.', 'success');
+      const csvContent = rows.map(r => r.map(cell => `"${String(cell ?? '').replace(/"/g, '""')}"`).join(';')).join('\n');
+      downloadFile('\uFEFF' + csvContent, `Estadistica_SRI_${selectedDateStr}.csv`, 'text/csv;charset=utf-8;');
+      showToast(`Archivo CSV del día ${selectedDateStr} descargado.`, 'success');
     }
     window.exportDayCSV = exportDayCSV;
 
@@ -5051,75 +5283,220 @@
       ]);
       const dates = Array.from(allDatesSet).sort();
       if (dates.length === 0) {
-        showToast('No hay fechas registradas para exportar.', 'info');
+        showToast('No hay historial para exportar.', 'info');
         return;
       }
 
-      const ageSexHeaders = AGE_GROUPS.flatMap(g => [`${g.label} (M)`, `${g.label} (F)`]);
-      const headers = [
-        'Fecha',
-        'Total Pacientes',
-        'Masculino (M)',
-        'Femenino (F)',
-        'Fisioterapia Pacientes',
-        'Fisioterapia Tratamientos',
-        'Depto Electroterapia Pacientes',
-        'Depto Electroterapia Tratamientos (Corr+Mag)',
-        'Electroterapia',
-        'Magnetoterapia',
-        'Termoterapia',
-        'Gimnasio Pacientes',
-        'Gimnasio Tratamientos (x6)',
-        'MNT',
-        'Terapia Ocupacional Total',
-        'Terapia Ocupacional (M)',
-        'Terapia Ocupacional (F)',
-        'Podología',
-        'Foniatría',
-        'Ozonoterapia',
-        'Consulta Fisiatra',
-        'Reconsulta Fisiatra',
-        ...ageSexHeaders
+      const rows = [
+        ['Fecha', 'Total Pacientes', 'Fisioterapia Pac.', 'Fisioterapia Tr.', 'Electroterapia', 'Magnetoterapia', 'Termoterapia', 'Depto Electro Pac.', 'Depto Electro Tr.', 'Gimnasio Pac.', 'Gimnasio Tr.', 'Terapia Ocupacional', 'Ocupacional M', 'Ocupacional F', 'MNT', 'Podología', 'Foniatría', 'Ozonoterapia', 'Fisiatra Consulta', 'Fisiatra Reconsulta', 'Masculino', 'Femenino'],
+        ...dates.map(d => {
+          const st = calculateStatsForDate(d);
+          return [
+            d,
+            st.totalPatients,
+            st.fisioterapiaPatients,
+            formatDecimal(st.fisioterapiaTotalTratamientos),
+            st.electroPatients,
+            st.magnetoPatients,
+            st.termoPatients,
+            st.deptoElectroPatients,
+            st.deptoElectroTreatments,
+            st.gimnasioPatients,
+            formatDecimal(st.gimnasioTreatments),
+            st.ocupacionalPatients,
+            st.ocupacionalPatientsM,
+            st.ocupacionalPatientsF,
+            st.mntPatients,
+            st.podologiaPatients,
+            st.foniatriaPatients,
+            st.ozonoterapiaPatients,
+            st.consultaFisiatraPatients,
+            st.reconsultaFisiatraPatients,
+            st.mascCount,
+            st.femCount
+          ];
+        })
       ];
 
-      const lines = [headers.join(';')];
-      dates.forEach(dateStr => {
-        const st = calculateStatsForDate(dateStr);
-        const ageSexRow = AGE_GROUPS.flatMap(g => {
-          const sx = st.ageSexCounts[g.id] || { M: 0, F: 0 };
-          return [sx.M, sx.F];
-        });
-        lines.push([
-          dateStr,
-          st.totalPatients,
-          st.mascCount,
-          st.femCount,
-          st.fisioterapiaPatients,
-          formatDecimal(st.fisioterapiaTotalTratamientos),
-          st.deptoElectroPatients,
-          st.deptoElectroTreatments,
-          st.electroPatients,
-          st.magnetoPatients,
-          st.termoPatients,
-          st.gimnasioPatients,
-          formatDecimal(st.gimnasioTreatments),
-          st.mntPatients,
-          st.ocupacionalPatients,
-          st.ocupacionalPatientsM,
-          st.ocupacionalPatientsF,
-          st.podologiaPatients,
-          st.foniatriaPatients,
-          st.ozonoterapiaPatients,
-          st.consultaFisiatraPatients,
-          st.reconsultaFisiatraPatients,
-          ...ageSexRow
-        ].join(';'));
-      });
-
-      downloadFile('\uFEFF' + lines.join('\n'), `Consolidado_SRI_${getTodayISO()}.csv`, 'text/csv;charset=utf-8;');
-      showToast('Consolidado multi-día descargado.', 'success');
+      const csvContent = rows.map(r => r.map(cell => `"${String(cell ?? '').replace(/"/g, '""')}"`).join(';')).join('\n');
+      downloadFile('\uFEFF' + csvContent, `Consolidado_SRI_${getTodayISO()}.csv`, 'text/csv;charset=utf-8;');
+      showToast('Consolidado multi-día descargado en CSV.', 'success');
     }
     window.exportAllHistoryCSV = exportAllHistoryCSV;
-  </script>
-</body>
-</html>
+
+    function renderPatientsCards() {
+      const grid = document.getElementById('pacientes-cards-grid');
+      if (!grid) return;
+
+      const searchEl = document.getElementById('search-pacientes');
+      const query = searchEl ? searchEl.value.trim().toLowerCase() : '';
+
+      const filtered = patients.filter(p => {
+        if (!query) return true;
+        const fullName = `${p.nombre || ''} ${p.apellido || ''}`.toLowerCase();
+        const cedula = String(p.cedula || '').toLowerCase();
+        const numTarjeta = String(p.numeroTarjeta || '').toLowerCase();
+        const diag = String(p.diagnostico || '').toLowerCase();
+        const rehabText = formatPatientRehabilitadorLabel(p).toLowerCase();
+        const detailsText = String(p.detallesTratamiento || '').toLowerCase();
+        return fullName.includes(query) || cedula.includes(query) || numTarjeta.includes(query) || diag.includes(query) || rehabText.includes(query) || detailsText.includes(query);
+      });
+
+      if (filtered.length === 0) {
+        grid.innerHTML = `
+          <div class="col-span-full bg-white rounded-2xl border border-slate-200 p-8 text-center text-slate-500 text-sm">
+            No hay tarjetas de pacientes registradas con ese criterio.
+          </div>
+        `;
+        return;
+      }
+
+      grid.innerHTML = filtered.map(p => {
+        const ageGroup = getAgeGroup(p.edad);
+        const cumSessions = getCumulativeSessions(p.id);
+        const metaSessions = p.sesionesMeta ? Number(p.sesionesMeta) : 10;
+        const needsReconsulta = hasCompletedSessionCycle(p);
+        const hasSecondBatch = Boolean(p.reconsultaCycleStartDate);
+        const firstBatchInfo = p.firstBatchRecord && typeof p.firstBatchRecord === 'object'
+          ? p.firstBatchRecord
+          : (Array.isArray(p.previousCyclesHistory) && p.previousCyclesHistory.length > 0 ? p.previousCyclesHistory[0] : null);
+        const mods = getPatientModalitiesForDate(p, selectedDateStr);
+        const rehabLabel = formatPatientRehabilitadorLabel(p);
+        const detailsLabel = String(p.detallesTratamiento || '').trim();
+        const dischargeInfo = getDischargeInfo(p.id);
+        const absenceAlert = !dischargeInfo ? getAbsenceAlertInfo(p, selectedDateStr) : null;
+
+        return `
+          <article class="bg-white rounded-2xl border ${dischargeInfo ? 'border-rose-400 ring-2 ring-rose-200/70' : (absenceAlert ? 'border-amber-500 bg-amber-50/50 ring-2 ring-amber-300/80' : (needsReconsulta ? 'border-amber-400 ring-2 ring-amber-200/60' : 'border-slate-200'))} shadow-sm hover:shadow-md transition flex flex-col justify-between overflow-hidden">
+            <div class="p-5 pb-4 space-y-3">
+              <div class="flex items-start justify-between gap-3">
+                <div class="min-w-0">
+                  <div class="flex flex-wrap items-center gap-1.5 mb-1">
+                    ${p.numeroTarjeta ? `<span class="text-[11px] font-extrabold px-2 py-0.5 rounded-md bg-slate-800 text-white tracking-wide">Tarjeta N° ${escapeHtml(p.numeroTarjeta)}</span>` : ''}
+                    <span class="text-[11px] font-bold px-2 py-0.5 rounded-md ${p.sexo === 'F' ? 'bg-pink-100 text-pink-800' : 'bg-sky-100 text-sky-800'}">
+                      ${p.sexo === 'F' ? 'Femenino' : 'Masculino'}
+                    </span>
+                    ${dischargeInfo ? `<span class="text-[11px] font-extrabold px-2 py-0.5 rounded-md bg-rose-600 text-white">${escapeHtml(dischargeInfo.shortLabel)}</span>` : ''}
+                  </div>
+                  <h3 class="font-bold text-slate-900 text-base leading-snug truncate ${absenceAlert ? 'bg-amber-200/90 px-2 py-0.5 rounded-md text-amber-950 inline-block' : ''}" title="${escapeHtml(p.nombre)} ${escapeHtml(p.apellido)}">
+                    ${escapeHtml(p.nombre)} ${escapeHtml(p.apellido)}
+                  </h3>
+                  <p class="text-xs text-slate-500 font-medium mt-0.5">C.I.: ${escapeHtml(p.cedula)}</p>
+                </div>
+              </div>
+
+              ${absenceAlert ? `
+                <div class="bg-amber-200/85 border border-amber-500 text-amber-950 px-3 py-2 rounded-xl text-xs font-extrabold flex items-center gap-2">
+                  <i class="fa-solid fa-highlighter text-amber-800 shrink-0"></i>
+                  <span>Prever alta por inasistencia: ${escapeHtml(absenceAlert.badgeLabel)} (${escapeHtml(absenceAlert.detailText)})</span>
+                </div>
+              ` : ''}
+
+              ${dischargeInfo ? `
+                <div class="bg-rose-50 border border-rose-300 text-rose-900 px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-2">
+                  <i class="fa-solid fa-circle-xmark text-rose-600 shrink-0"></i>
+                  <span>Dado de Alta: ${escapeHtml(dischargeInfo.label)}</span>
+                </div>
+              ` : ''}
+
+              ${needsReconsulta ? `
+                <div class="bg-amber-50 border border-amber-300 text-amber-900 px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-2">
+                  <i class="fa-solid fa-bell text-amber-600 shrink-0"></i>
+                  <span>${cumSessions} / ${metaSessions} sesiones completadas — En lista de Reconsulta</span>
+                </div>
+              ` : ''}
+
+              ${p.lastReconsultaDate ? `
+                <div class="bg-emerald-50/90 border border-emerald-300 text-emerald-950 px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-2">
+                  <i class="fa-solid fa-calendar-check text-emerald-700 shrink-0"></i>
+                  <span>Pasó a reconsulta el: ${escapeHtml(formatShortSessionDate(p.lastReconsultaDate))} (${escapeHtml(p.lastReconsultaDate)})</span>
+                </div>
+              ` : ''}
+
+              <div class="grid grid-cols-3 gap-2 pt-1">
+                <div class="bg-slate-50 border border-slate-200/80 rounded-xl px-2.5 py-2 text-center">
+                  <span class="block text-[10px] font-bold uppercase text-slate-400">Edad</span>
+                  <span class="text-xs font-extrabold text-slate-800">${escapeHtml(String(p.edad))} años</span>
+                </div>
+                <div class="bg-clinical-50/70 border border-clinical-200/70 rounded-xl px-2.5 py-2 text-center">
+                  <span class="block text-[10px] font-bold uppercase text-clinical-600">Rango</span>
+                  <span class="text-[11px] font-extrabold text-clinical-900">${escapeHtml(ageGroup.label)}</span>
+                </div>
+                <div class="${needsReconsulta ? 'bg-amber-100/80 border-amber-300 text-amber-900' : 'bg-emerald-50/80 border-emerald-200/80 text-emerald-900'} border rounded-xl px-2.5 py-2 text-center">
+                  <span class="block text-[10px] font-bold uppercase opacity-75">Sesiones</span>
+                  <span class="text-xs font-extrabold">${cumSessions} / ${metaSessions}</span>
+                </div>
+              </div>
+
+              <div>
+                <span class="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">Días Asignados (Lun–Vie)</span>
+                <div class="text-xs font-bold text-indigo-900 bg-indigo-50/80 border border-indigo-200/80 px-3 py-1.5 rounded-xl">
+                  ${escapeHtml(formatPatientDaysLabel(p))}
+                </div>
+              </div>
+
+              <div>
+                <span class="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">Tratamientos Indicados</span>
+                <div class="flex flex-wrap gap-1.5">
+                  ${mods.map(m => {
+                    const qty = (m === 'Electroterapia' || m === 'Magnetoterapia' || m === 'Termoterapia')
+                      ? getPatientModalityQty(p, m, selectedDateStr)
+                      : 1;
+                    const modLabel = qty > 1 ? `${m} (×${qty})` : m;
+                    return `<span class="text-xs font-bold px-2.5 py-1 rounded-lg bg-clinical-50 text-clinical-800 border border-clinical-200">${escapeHtml(modLabel)}</span>`;
+                  }).join('')}
+                </div>
+              </div>
+
+              ${(hasSecondBatch && firstBatchInfo) ? `
+                <div class="text-[11px] text-indigo-950 bg-indigo-50/90 px-3 py-2 rounded-xl border border-indigo-200/80 space-y-1">
+                  <div class="font-extrabold uppercase tracking-wider text-[10px] text-indigo-900">Tandas Separadas</div>
+                  <div class="font-semibold">• 1.ª tanda: <strong>${escapeHtml(String(firstBatchInfo.completed))} / ${escapeHtml(String(firstBatchInfo.meta))}</strong> sesiones completadas</div>
+                  <div class="font-semibold">• 2.ª tanda (reconsulta): <strong>${escapeHtml(String(cumSessions))} / ${escapeHtml(String(metaSessions))}</strong> sesiones</div>
+                </div>
+              ` : ''}
+
+              ${Array.isArray(p.historialTratamientos) && p.historialTratamientos.length > 0 ? `
+                <div class="text-[11px] text-amber-950 bg-amber-50/90 px-3 py-2 rounded-xl border border-amber-200/80 space-y-1">
+                  <div class="font-extrabold uppercase tracking-wider text-[10px] text-amber-900">Historial de Tratamientos por Fecha</div>
+                  ${p.historialTratamientos.map(h => {
+                    const hMods = Array.isArray(h.modalidades) ? h.modalidades : [];
+                    const hLabel = hMods.map(m => {
+                      const q = (m === 'Electroterapia' || m === 'Magnetoterapia' || m === 'Termoterapia')
+                        ? (Number(h.modalidadesCantidad?.[m]) || 1)
+                        : 1;
+                      return q > 1 ? `${m} (×${q})` : m;
+                    }).join(', ') || 'Sin modalidad';
+                    return `<div class="font-medium">• Desde <strong>${escapeHtml(formatShortSessionDate(h.effectiveFrom))}</strong>: ${escapeHtml(hLabel)}</div>`;
+                  }).join('')}
+                </div>
+              ` : ''}
+
+              ${detailsLabel ? `
+                <div class="text-xs text-amber-950 bg-amber-50/90 px-3 py-2 rounded-xl border border-amber-200/80">
+                  <span class="font-bold">Detalles / Dosificación:</span> ${escapeHtml(detailsLabel)}
+                </div>
+              ` : ''}
+
+              ${p.diagnostico ? `
+                <div class="text-xs text-slate-600 bg-slate-50 px-3 py-2 rounded-xl border border-slate-200/70">
+                  <span class="font-bold text-slate-700">Dx:</span> ${escapeHtml(p.diagnostico)}
+                </div>
+              ` : ''}
+            </div>
+
+            <div class="px-5 py-3 bg-slate-50/90 border-t border-slate-200/80 grid grid-cols-2 gap-2.5">
+              <button onclick="openPatientModal('${escapeHtml(p.id)}')" class="w-full py-2 px-3 rounded-xl bg-white border border-slate-300 hover:bg-clinical-50 hover:border-clinical-300 text-slate-700 hover:text-clinical-800 text-xs font-bold flex items-center justify-center gap-1.5 transition shadow-2xs">
+                <i class="fa-solid fa-pen-to-square text-clinical-600"></i>
+                <span>Editar Tarjeta</span>
+              </button>
+              <button onclick="deletePatient('${escapeHtml(p.id)}')" class="w-full py-2 px-3 rounded-xl bg-white border border-rose-200 hover:bg-rose-50 hover:border-rose-300 text-rose-600 text-xs font-bold flex items-center justify-center gap-1.5 transition shadow-2xs">
+                <i class="fa-solid fa-trash-can"></i>
+                <span>Eliminar</span>
+              </button>
+            </div>
+          </article>
+        `;
+      }).join('');
+    }
+    window.renderPatientsCards = renderPatientsCards;
