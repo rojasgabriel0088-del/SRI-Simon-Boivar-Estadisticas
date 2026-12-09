@@ -1035,7 +1035,6 @@
           <span id="sesiones-alert-count-badge" class="px-2 py-0.5 rounded-full bg-yellow-200 text-yellow-950 border border-yellow-300 text-xs font-extrabold">0</span>
         </label>
       </div>
-      </div>
 
       <!-- Tabla Vertical (Pacientes A-Z por Apellido) x Horizontal (Sesiones 1 a 45) -->
       <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
@@ -2560,14 +2559,7 @@
               Cada casilla muestra la cantidad de pacientes atendidos en la fecha seleccionada separada por <strong>Femenino (F)</strong> y <strong>Masculino (M)</strong>.
             </p>
           </div>
-
-        <label class="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-amber-100 border border-amber-400 text-amber-950 text-xs sm:text-sm font-extrabold cursor-pointer select-none shrink-0">
-          <input type="checkbox" id="filter-solo-resaltados-sesiones" onchange="renderSessionBookTable()" class="w-4 h-4 rounded text-amber-600 focus:ring-amber-500" />
-          <i class="fa-solid fa-highlighter text-amber-800"></i>
-          <span>Solo marcados (~1 sem. / Nunca asistieron)</span>
-          <span id="sesiones-alert-count-badge" class="px-2 py-0.5 rounded-full bg-amber-300 text-amber-950 border border-amber-500 text-xs font-extrabold">0</span>
-        </label>
-        <div class="flex items-center gap-2">
+          <div class="flex items-center gap-2">
             <button type="button" onclick="window.print()" class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 text-xs font-bold transition flex items-center gap-1.5">
               <i class="fa-solid fa-print"></i>
               <span>Imprimir</span>
