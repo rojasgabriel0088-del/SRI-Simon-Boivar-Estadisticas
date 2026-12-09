@@ -548,7 +548,7 @@
   <!-- Notificación Toast Flotante -->
   <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
 
-  <!-- Configuración de Firebase para despliegue externo (GitHub Pages) -->
+  <!-- Configuración de Firebase para despliegue externo -->
   <script>
     window.SRI_FIREBASE_CONFIG = {
       apiKey: 'AIzaSyCAdcExb81v1SJa-S3-44sbWLs-9BmyESs',
@@ -698,7 +698,7 @@
             </div>
           </div>
 
-          <!-- Desglose Separado por Áreas: Fisioterapia, Depto. Electroterapia, Terapia Ocupacional y Especialidades -->
+          <!-- Desglose Separado por Áreas -->
           <div class="mt-4 pt-3.5 border-t border-slate-200 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
             <div class="bg-sky-50/70 border border-sky-200/80 rounded-xl p-3">
               <div class="flex items-center justify-between mb-1">
@@ -780,7 +780,6 @@
 
       <!-- Barra de Herramientas: Buscador, Nuevo Paciente Rápido y Exportación -->
       <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
-        <!-- Buscador -->
         <div class="relative flex-1">
           <i class="fa-solid fa-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"></i>
           <input type="text" id="search-asistencia" oninput="renderAsistenciaList()" placeholder="Buscar paciente por nombre, apellido o cédula..." class="w-full pl-10 pr-10 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-clinical-500" />
@@ -789,7 +788,6 @@
           </button>
         </div>
 
-        <!-- Botones de Acción -->
         <div class="flex flex-wrap items-center gap-2">
           <button onclick="openPatientModal()" class="px-4 py-2.5 rounded-xl bg-clinical-600 hover:bg-clinical-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition flex items-center gap-2">
             <i class="fa-solid fa-user-plus"></i>
@@ -892,7 +890,6 @@
             <h3 class="font-bold text-slate-900 text-sm sm:text-base">Cola de Atención (1° en llegar arriba)</h3>
           </div>
           <div id="llegada-resumen-contadores" class="flex flex-wrap items-center gap-2 text-xs font-bold">
-            <!-- Resumen pendientes / llamados -->
           </div>
         </div>
 
@@ -914,7 +911,6 @@
               </tr>
             </thead>
             <tbody id="llegada-table-body" class="divide-y divide-slate-200 text-xs sm:text-sm">
-              <!-- Renderizado dinámico por JS -->
             </tbody>
           </table>
         </div>
@@ -961,7 +957,6 @@
 
       <!-- Cuadrícula de Tarjetas Digitales -->
       <div id="pacientes-cards-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        <!-- Renderizado dinámico por JS -->
       </div>
     </section>
 
@@ -987,7 +982,6 @@
       </div>
 
       <div id="fisioterapeutas-apartado-section" class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 sm:p-5 space-y-4">
-        <!-- Renderizado dinámico por JS -->
       </div>
     </section>
 
@@ -1052,11 +1046,9 @@
           <table class="w-full text-left border-collapse">
             <thead>
               <tr id="sesiones-table-head" class="bg-slate-800 text-white text-[11px] font-bold uppercase tracking-wider">
-                <!-- Renderizado dinámico por JS -->
               </tr>
             </thead>
             <tbody id="sesiones-table-body" class="divide-y divide-slate-200 text-xs">
-              <!-- Renderizado dinámico por JS -->
             </tbody>
           </table>
         </div>
@@ -1100,7 +1092,6 @@
               </tr>
             </thead>
             <tbody id="historial-table-body" class="divide-y divide-slate-100 text-sm">
-              <!-- Renderizado dinámico por JS -->
             </tbody>
           </table>
         </div>
@@ -1136,7 +1127,6 @@
       </div>
 
       <div id="secretaria-workspace-container" class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 space-y-3">
-        <!-- Renderizado dinámico por JS -->
       </div>
     </section>
 
@@ -1152,7 +1142,7 @@
           <i class="fa-solid fa-id-card"></i>
           <span>Nueva Tarjeta de Paciente</span>
         </h3>
-        <button onclick="closePatientModal()" class="text-white/80 hover:text-white p-1.5 rounded-lg transition">
+        <button type="button" onclick="closePatientModal()" class="text-white/80 hover:text-white p-1.5 rounded-lg transition">
           <i class="fa-solid fa-xmark text-xl"></i>
         </button>
       </div>
@@ -1296,7 +1286,7 @@
               <input type="checkbox" name="modalidad" value="Foniatría" class="w-4 h-4 rounded text-clinical-600 focus:ring-clinical-500" />
               <span class="text-sm font-medium text-slate-800">Foniatría</span>
             </label>
-            <label class="flex flex-center gap-3 p-3 rounded-xl border border-slate-200 hover:bg-rose-50/50 cursor-pointer transition">
+            <label class="flex items-center gap-3 p-3 rounded-xl border border-slate-200 hover:bg-rose-50/50 cursor-pointer transition">
               <input type="checkbox" name="modalidad" value="Ozonoterapia" class="w-4 h-4 rounded text-clinical-600 focus:ring-clinical-500" />
               <span class="text-sm font-medium text-slate-800">Ozonoterapia</span>
             </label>
@@ -1306,7 +1296,7 @@
           </p>
         </div>
 
-        <!-- Cambio de Tratamiento en Reconsulta (Conserva días pasados sin alterar estadísticas) -->
+        <!-- Cambio de Tratamiento en Reconsulta -->
         <div id="reconsulta-cambio-box" class="bg-amber-50/80 border border-amber-300 rounded-xl p-3.5 space-y-2.5">
           <label class="flex items-start gap-2.5 cursor-pointer select-none">
             <input type="checkbox" id="paciente-cambio-reconsulta" onchange="toggleReconsultaDateField()" class="w-4 h-4 mt-0.5 rounded text-amber-600 focus:ring-amber-500" />
@@ -1380,7 +1370,7 @@
   </div>
 
   <!-- ===================================================================== -->
-  <!-- MODAL DE CONFIRMACIÓN PERSONALIZADO (SIN ALERT/CONFIRM NATIVOS)       -->
+  <!-- MODAL DE CONFIRMACIÓN PERSONALIZADO                                   -->
   <!-- ===================================================================== -->
   <div id="modal-confirm" class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
     <div class="bg-white rounded-2xl shadow-xl max-w-md w-full p-6 border border-slate-200">
@@ -1392,10 +1382,10 @@
       </div>
       <p id="confirm-message" class="text-sm text-slate-600 mb-5">¿Estás seguro de realizar esta acción?</p>
       <div class="flex justify-end gap-3">
-        <button onclick="closeConfirmModal()" class="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 text-sm font-semibold hover:bg-slate-50 transition">
+        <button type="button" onclick="closeConfirmModal()" class="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 text-sm font-semibold hover:bg-slate-50 transition">
           Cancelar
         </button>
-        <button id="confirm-btn-ok" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-bold shadow-sm transition">
+        <button type="button" id="confirm-btn-ok" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-bold shadow-sm transition">
           Sí, continuar
         </button>
       </div>
@@ -1414,6 +1404,16 @@
       DISCHARGES: 'sri_sb_discharges_v1',
       LICENSED_STAFF: 'sri_sb_licensed_staff_v1'
     };
+
+    const CLEAR_DATA_SECURITY = {
+      ADMIN_PASSWORD: window.ADMIN_PASSWORD || 'admin',
+      STAMP_CODE: '6911'
+    };
+
+    function getInputValueSafe(id, fallback = '') {
+      const el = document.getElementById(id);
+      return el && typeof el.value !== 'undefined' ? String(el.value) : fallback;
+    }
 
     const AGE_GROUPS = [
       { id: '0_1', label: '0 a 1 año', min: 0, max: 1 },
@@ -2796,7 +2796,6 @@
           </div>
 
           <div class="grid grid-cols-1 xl:grid-cols-2 gap-5">
-            <!-- Lista de Pacientes Ingresados ese Día -->
             <div class="rounded-xl border border-emerald-200 bg-white overflow-hidden flex flex-col justify-between">
               <div>
                 <div class="px-4 py-3 bg-emerald-50 border-b border-emerald-200 flex items-center justify-between">
@@ -2830,7 +2829,6 @@
               </div>
             </div>
 
-            <!-- Lista de Pacientes Dados de Alta ese Día -->
             <div class="rounded-xl border border-rose-200 bg-white overflow-hidden flex flex-col justify-between">
               <div>
                 <div class="px-4 py-3 bg-rose-50 border-b border-rose-200 flex items-center justify-between">
@@ -2865,7 +2863,6 @@
             </div>
           </div>
 
-          <!-- Lista de Pacientes Listos para Pasar a Reconsulta -->
           <div class="rounded-xl border border-amber-300 bg-white overflow-hidden flex flex-col justify-between">
             <div>
               <div class="px-4 py-3 bg-amber-50 border-b border-amber-200 flex items-center justify-between">
@@ -4914,17 +4911,41 @@
 
     let pendingConfirmCallback = null;
 
-    function openConfirmModal(title, message, onConfirm) {
+    function openConfirmModal(title, message, onConfirm, options = {}) {
       document.getElementById('confirm-title').textContent = title;
-      document.getElementById('confirm-message').textContent = message;
+      const msgEl = document.getElementById('confirm-message');
+      if (options.html) {
+        msgEl.innerHTML = options.html;
+      } else {
+        msgEl.textContent = message;
+      }
+
+      const okBtn = document.getElementById('confirm-btn-ok');
+      if (okBtn) {
+        okBtn.textContent = options.confirmText || 'Sí, continuar';
+        okBtn.disabled = Boolean(options.requireValidInput);
+        okBtn.classList.toggle('opacity-50', Boolean(options.requireValidInput));
+        okBtn.classList.toggle('cursor-not-allowed', Boolean(options.requireValidInput));
+      }
+
       pendingConfirmCallback = onConfirm;
       const modal = document.getElementById('modal-confirm');
       modal.classList.remove('hidden');
       modal.classList.add('flex');
+
+      if (typeof options.onOpen === 'function') {
+        options.onOpen();
+      }
     }
 
     function closeConfirmModal() {
       pendingConfirmCallback = null;
+      const okBtn = document.getElementById('confirm-btn-ok');
+      if (okBtn) {
+        okBtn.textContent = 'Sí, continuar';
+        okBtn.disabled = false;
+        okBtn.classList.remove('opacity-50', 'cursor-not-allowed');
+      }
       const modal = document.getElementById('modal-confirm');
       modal.classList.add('hidden');
       modal.classList.remove('flex');
@@ -4933,7 +4954,8 @@
 
     document.getElementById('confirm-btn-ok').addEventListener('click', () => {
       if (typeof pendingConfirmCallback === 'function') {
-        pendingConfirmCallback();
+        const result = pendingConfirmCallback();
+        if (result === false) return;
       }
       closeConfirmModal();
     });
@@ -4972,27 +4994,141 @@
     }
     window.confirmDeletePatient = confirmDeletePatient;
 
-    function confirmClearDemoData() {
+    function executeClearAllData() {
+      patients = [];
+      attendanceMap = {};
+      physiatristMap = {};
+      calledQueueMap = {};
+      dischargesMap = {};
+      licensedStaffList = [];
+      savePatientsToStorage();
+      saveAttendanceToStorage();
+      savePhysiatristToStorage();
+      saveCalledQueueToStorage();
+      saveDischargesToStorage();
+      saveLicensedStaffToStorage();
+      recalculateAndRenderAll();
+      renderPatientsCards();
+      renderSessionBookTable();
+      showToast('Todos los datos fueron limpiados correctamente.', 'info');
+    }
+
+    function openClearDataStampVerification() {
+      const stampHtml = `
+        <div class="space-y-3">
+          <p class="text-sm text-slate-700 font-semibold">
+            Paso 2 de 2 · Verificación de Sello de Sala
+          </p>
+          <p class="text-xs text-slate-600">
+            Ingresa el <strong>código de sello autorizado</strong> para borrar definitivamente todos los pacientes y asistencias.
+          </p>
+          <div>
+            <label for="clear-data-stamp-input" class="block text-xs font-extrabold uppercase text-rose-800 mb-1">
+              Código de Sello *
+            </label>
+            <input type="password" id="clear-data-stamp-input" autocomplete="off" placeholder="Ingresa el código de sello" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-bold tracking-widest focus:outline-none focus:ring-2 focus:ring-rose-500" />
+          </div>
+          <p id="clear-data-stamp-error" class="hidden text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2">
+            Código de sello incorrecto. Operación cancelada.
+          </p>
+        </div>
+      `;
+
       openConfirmModal(
-        'Limpiar todos los datos',
-        '¿Deseas borrar todos los pacientes y registros de asistencia guardados en este navegador?',
+        'Verificación de Sello (Paso 2 de 2)',
+        '',
         () => {
-          patients = [];
-          attendanceMap = {};
-          physiatristMap = {};
-          calledQueueMap = {};
-          dischargesMap = {};
-          licensedStaffList = [];
-          savePatientsToStorage();
-          saveAttendanceToStorage();
-          savePhysiatristToStorage();
-          saveCalledQueueToStorage();
-          saveDischargesToStorage();
-          saveLicensedStaffToStorage();
-          recalculateAndRenderAll();
-          renderPatientsCards();
-          renderSessionBookTable();
-          showToast('Todos los datos fueron limpiados.', 'info');
+          const enteredStamp = getInputValueSafe('clear-data-stamp-input', '').trim();
+          const errEl = document.getElementById('clear-data-stamp-error');
+          if (enteredStamp !== CLEAR_DATA_SECURITY.STAMP_CODE) {
+            if (errEl) {
+              errEl.classList.remove('hidden');
+            }
+            showToast('Código de sello incorrecto.', 'error');
+            return false;
+          }
+          executeClearAllData();
+          return true;
+        },
+        {
+          html: stampHtml,
+          confirmText: 'Borrar todo definitivamente',
+          onOpen: () => {
+            const stampInput = document.getElementById('clear-data-stamp-input');
+            if (stampInput) {
+              stampInput.focus();
+              stampInput.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  document.getElementById('confirm-btn-ok')?.click();
+                }
+              });
+            }
+          }
+        }
+      );
+    }
+
+    function confirmClearDemoData() {
+      const adminHtml = `
+        <div class="space-y-3">
+          <p class="text-sm text-slate-700 font-semibold">
+            Paso 1 de 2 · Autorización de Administrador
+          </p>
+          <p class="text-xs text-slate-600">
+            Esta acción eliminará todos los pacientes y registros de asistencia. Ingresa la <strong>contraseña de administrador</strong> para continuar.
+          </p>
+          <div>
+            <label for="clear-data-admin-input" class="block text-xs font-extrabold uppercase text-slate-700 mb-1">
+              Contraseña de Administrador *
+            </label>
+            <input type="password" id="clear-data-admin-input" autocomplete="off" placeholder="Ingresa la contraseña de administrador" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-rose-500" />
+          </div>
+          <p id="clear-data-admin-error" class="hidden text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2">
+            Contraseña de administrador incorrecta.
+          </p>
+        </div>
+      `;
+
+      openConfirmModal(
+        'Limpiar todos los datos (Paso 1 de 2)',
+        '',
+        () => {
+          const enteredAdminPwd = getInputValueSafe('clear-data-admin-input', '').trim();
+          const errEl = document.getElementById('clear-data-admin-error');
+          const expectedRoomPin = window.DEFAULT_ROOM_PIN || 'SRISimonBolivar26112026';
+          const isValidAdmin =
+            enteredAdminPwd === CLEAR_DATA_SECURITY.ADMIN_PASSWORD ||
+            enteredAdminPwd === expectedRoomPin;
+
+          if (!isValidAdmin) {
+            if (errEl) {
+              errEl.classList.remove('hidden');
+            }
+            showToast('Contraseña de administrador incorrecta.', 'error');
+            return false;
+          }
+
+          setTimeout(() => {
+            openClearDataStampVerification();
+          }, 50);
+          return true;
+        },
+        {
+          html: adminHtml,
+          confirmText: 'Verificar contraseña',
+          onOpen: () => {
+            const adminInput = document.getElementById('clear-data-admin-input');
+            if (adminInput) {
+              adminInput.focus();
+              adminInput.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  document.getElementById('confirm-btn-ok')?.click();
+                }
+              });
+            }
+          }
         }
       );
     }
