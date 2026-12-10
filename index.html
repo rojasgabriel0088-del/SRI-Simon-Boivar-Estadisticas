@@ -4915,14 +4915,40 @@
     }
     window.savePatient = savePatient;
 
-    function deletePatient(patientId) {
+    function confirmDeletePatient(patientId) {
       const p = patients.find(item => item.id === patientId);
       if (!p) return;
 
+      const requiredRoomPin = window.DEFAULT_ROOM_PIN || 'SRISimonBolivar26112026';
+      const roomPinGateHtml = `
+        <div class="space-y-3 mt-3 text-left">
+          <div>
+            <label for="delete-patient-room-pin" class="block text-xs font-bold text-slate-700 uppercase mb-1">Clave de acceso de la sala *</label>
+            <input type="password" id="delete-patient-room-pin" autocomplete="off" placeholder="Ingresa la clave de acceso de la sala" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-rose-500" />
+          </div>
+          <p id="delete-patient-pin-error" class="hidden text-xs font-bold text-rose-600"></p>
+        </div>
+      `;
+
       openConfirmModal(
         'Eliminar tarjeta de paciente',
-        `¿Seguro que deseas eliminar a ${p.nombre} ${p.apellido} (C.I. ${p.cedula})? Se quitará también de las asistencias registradas.`,
+        `¿Seguro que deseas eliminar a ${p.nombre} ${p.apellido} (C.I. ${p.cedula})? Se quitará también de las asistencias registradas. Ingresa la clave de acceso de la sala para confirmar.`,
         () => {
+          const pinInput = document.getElementById('delete-patient-room-pin');
+          const errorEl = document.getElementById('delete-patient-pin-error');
+          const enteredPin = pinInput ? pinInput.value.trim() : '';
+
+          if (!enteredPin || enteredPin !== requiredRoomPin) {
+            if (errorEl) {
+              errorEl.textContent = !enteredPin
+                ? 'Debes ingresar la clave de acceso de la sala para eliminar al paciente.'
+                : 'Clave de acceso de la sala incorrecta. No se eliminó al paciente.';
+              errorEl.classList.remove('hidden');
+            }
+            showToast('Clave de acceso de la sala incorrecta.', 'error');
+            return false;
+          }
+
           patients = patients.filter(item => item.id !== patientId);
           Object.keys(attendanceMap).forEach(dateKey => {
             if (Array.isArray(attendanceMap[dateKey])) {
@@ -4950,12 +4976,19 @@
           recalculateAndRenderAll();
           renderPatientsCards();
           showToast('Tarjeta eliminada.', 'info');
-        }
+          return true;
+        },
+        roomPinGateHtml
       );
+    }
+    window.confirmDeletePatient = confirmDeletePatient;
+
+    function deletePatient(patientId) {
+      confirmDeletePatient(patientId);
     }
     window.deletePatient = deletePatient;
 
-    function confirmClearDemoData() {
+    function openClearDataStampVerification() {
       const securityGateHtml = `
         <div class="space-y-3 mt-3 text-left">
           <div>
@@ -4963,8 +4996,8 @@
             <input type="password" id="clear-data-password" autocomplete="off" placeholder="Ingresa la contraseña" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-rose-500" />
           </div>
           <div>
-            <label for="clear-data-stamp" class="block text-xs font-bold text-slate-700 uppercase mb-1">Sello de confirmación (4 dígitos) *</label>
-            <input type="password" id="clear-data-stamp" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="••••" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-mono tracking-widest focus:outline-none focus:ring-2 focus:ring-rose-500" />
+            <label for="clear-data-stamp" class="block text-xs font-bold text-slate-700 uppercase mb-1">número de sello del licenciado Gabriel Rojas *</label>
+            <input type="password" id="clear-data-stamp" autocomplete="off" placeholder="Ingresa el número de sello del licenciado Gabriel Rojas" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-rose-500" />
           </div>
           <p id="clear-data-error" class="hidden text-xs font-bold text-rose-600"></p>
         </div>
@@ -4972,7 +5005,7 @@
 
       openConfirmModal(
         'Borrar todos los datos',
-        'Esto eliminará todas las tarjetas de pacientes y registros de asistencia guardados en este navegador. Ingresa la contraseña y el sello de seguridad para continuar.',
+        'Ingresa el número de sello del licenciado Gabriel Rojas para borrar definitivamente todos los pacientes y asistencias.',
         () => {
           const passInput = document.getElementById('clear-data-password');
           const stampInput = document.getElementById('clear-data-stamp');
@@ -4982,10 +5015,10 @@
 
           if (enteredPass !== CLEAR_DATA_SECURITY.ADMIN_PASSWORD || enteredStamp !== CLEAR_DATA_SECURITY.STAMP_CODE) {
             if (errorEl) {
-              errorEl.textContent = 'Contraseña o sello de 4 dígitos incorrectos. No se borraron los datos.';
+              errorEl.textContent = 'Contraseña o número de sello del licenciado Gabriel Rojas incorrectos. No se borraron los datos.';
               errorEl.classList.remove('hidden');
             }
-            showToast('Contraseña o sello incorrectos.', 'error');
+            showToast('Contraseña o número de sello incorrectos.', 'error');
             return false;
           }
 
@@ -5006,6 +5039,11 @@
         },
         securityGateHtml
       );
+    }
+    window.openClearDataStampVerification = openClearDataStampVerification;
+
+    function confirmClearDemoData() {
+      openClearDataStampVerification();
     }
     window.confirmClearDemoData = confirmClearDemoData;
 
@@ -5033,7 +5071,7 @@
 
       if (extraHtml) {
         setTimeout(() => {
-          const firstField = document.getElementById('clear-data-password');
+          const firstField = document.getElementById('delete-patient-room-pin') || document.getElementById('clear-data-password');
           if (firstField) firstField.focus();
         }, 20);
       }
