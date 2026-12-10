@@ -5105,12 +5105,21 @@
         return;
       }
 
+      const formatCompactWeekdayDate = (isoStr) => {
+        const parts = String(isoStr || '').split('-').map(Number);
+        if (parts.length !== 3 || parts.some(isNaN)) return String(isoStr || '');
+        const [y, m, d] = parts;
+        const dateObj = new Date(y, m - 1, d);
+        const weekday = dateObj.toLocaleDateString('es-VE', { weekday: 'long' }).toLowerCase();
+        return `${weekday} ${d}/${m}/${y}`;
+      };
+
       tbody.innerHTML = dates.map(dateStr => {
         const st = calculateStatsForDate(dateStr);
         return `
           <tr class="hover:bg-slate-50 transition">
             <td class="py-3 px-4 font-semibold text-slate-900 whitespace-nowrap">
-              <div>${escapeHtml(formatSpanishDate(dateStr))}</div>
+              <div>${escapeHtml(formatCompactWeekdayDate(dateStr))}</div>
               <div class="text-xs text-slate-400">${escapeHtml(dateStr)}${escapeHtml(getRelativeLabel(dateStr))}</div>
             </td>
             <td class="py-3 px-4 text-center font-extrabold text-emerald-700">${st.totalPatients}</td>
